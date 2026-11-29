@@ -1153,7 +1153,7 @@ function _cardDatedEvents(pmToKey) {
       var pmk = _ledgerMonthKey(String(rows[i][3] || ''));
       pdate = pmk ? pmk + '-01' : '';
     }
-    ev.push({ key: pkey, amt: pamt, date: pdate, mk: '' });
+    ev.push({ key: pkey, amt: pamt, date: pdate, mk: '', payment: true });
   }
   return ev;
 }
@@ -1239,7 +1239,7 @@ function _cardStatementBalances(balances, ctMeta, pmToKey, events) {
   // provably post-close. Only a month straddling the close is truly
   // unplaceable and counts toward the warning. (Was: every undated row in all
   // history warned -- e.g. Sep 2025 iCloud rows vs a Nov 2026 close.)
-  function bump(key, amt, dateStr, monthKey) {
+  function bump(key, amt, dateStr, monthKey, isPayment) {
     if (!key || closeStr[key] === undefined) return;
     if (!dateStr && monthKey) {
       var mStart = monthKey + '-01';
@@ -1250,21 +1250,25 @@ function _cardStatementBalances(balances, ctMeta, pmToKey, events) {
     if (!dateStr) { undated[key] = (undated[key] || 0) + 1; return; }
     if (dateStr > closeStr[key] && dateStr <= todayStr) {
       post[key] = (post[key] || 0) + amt;
-      if (amt < 0) credits[key] = (credits[key] || 0) + amt;  // payments, refunds, cash back
+      if (isPayment) credits[key] = (credits[key] || 0) + amt;  // Card Payments rows only
     }
   }
 
   (events || _cardDatedEvents(pmToKey)).forEach(function (e) {
-    bump(e.key, e.amt, e.date, e.mk);
+    bump(e.key, e.amt, e.date, e.mk, !!e.payment);
   });
 
   for (k in closeStr) {
     var cur = Math.round((balances[k] || 0) * 100) / 100;
     var since = Math.round((post[k] || 0) * 100) / 100;
     var stmt  = Math.round((cur - since) * 100) / 100;
-    // Remaining statement balance = statement minus every payment/credit
-    // posted since the close (how issuers define it), floored at 0. Charges
-    // since the close never reduce it.
+    // Remaining statement balance = statement minus PAYMENTS (Card Payments
+    // rows) dated after the close, floored at 0. Negative Txns rows are NOT
+    // counted: they are often discounts netted into the same order (Amazon
+    // gift card / promotion lines), which the issuer never sees as credits.
+    // A real refund or cash-back credit after the close therefore leaves this
+    // slightly HIGH -- the safe direction (you'd pay a little more, never less).
+    // Charges since the close never reduce it.
     var paidSince = Math.round(-(credits[k] || 0) * 100) / 100;
     out[k] = {
       closeDate:  closeStr[k],
