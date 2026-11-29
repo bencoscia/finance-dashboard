@@ -1117,7 +1117,85 @@ function _lastCloseDate(closeDay, today) {
   return clampDay(y, m - 1, closeDay);       // JS Date handles month -1 rollover
 }
 
-function _cardStatementBalances(balances, ctMeta, pmToKey) {
+// -- Card events: ONE collector for every dated view of card balances ---------
+// Same rows and predicates as the balance itself: Txns (all categories) by
+// method, PAID Fixed Log rows by source (not Checking), Card Payments by col B
+// sheet key (stored negative). date = row date; mk = month fallback for
+// undated rows ('' if none). Card Payments resolve undated rows to month start.
+// Used by _cardStatementBalances and _cardBalanceHistory so the statement
+// split and the history chart can never disagree about what hit a card.
+function _cardDatedEvents(pmToKey) {
+  var ev = [], i, rows;
+  rows = readSheet(LEDGER_TXNS) || [[]];
+  for (i = 1; i < rows.length; i++) {
+    var amt = _ln(rows[i][4]);
+    if (amt === null) continue;
+    var tk = pmToKey[String(rows[i][5] || '').trim()];
+    if (tk) ev.push({ key: tk, amt: amt, date: _ldate(rows[i][1]), mk: _lmonth(rows[i][2]) });
+  }
+  rows = readSheet(LEDGER_FIXED) || [[]];
+  for (i = 1; i < rows.length; i++) {
+    var src = String(rows[i][3] || '').trim();
+    if (!src || src === 'Checking') continue;
+    if (!_lb(rows[i][5])) continue;          // unpaid rows never hit the card
+    var famt = _ln(rows[i][4]);
+    var fk = pmToKey[src];
+    if (famt === null || !fk) continue;
+    ev.push({ key: fk, amt: famt, date: _ldate(rows[i][6]), mk: _ledgerMonthKey(rows[i][1]) });
+  }
+  rows = readSheet('Card Payments') || [];
+  for (i = 0; i < rows.length; i++) {
+    var pamt = _ln(rows[i][2]);
+    var pkey = String(rows[i][1] || '').trim();
+    if (pamt === null || !pkey) continue;
+    var pdate = _ldate(rows[i][0]);
+    if (!pdate) {
+      var pmk = _ledgerMonthKey(String(rows[i][3] || ''));
+      pdate = pmk ? pmk + '-01' : '';
+    }
+    ev.push({ key: pkey, amt: pamt, date: pdate, mk: '' });
+  }
+  return ev;
+}
+
+// -- Total card balance over time (replaces the hand-logged Credit sheet) ----
+// Rolled BACKWARDS from the current balances: total(D) = sum(current) minus
+// every event dated after D. So the last point equals the tiles by
+// construction (same discipline as statement balances) -- no second
+// summation that could drift. Undated rows sit at their month start; rows
+// with neither date nor month can't be placed and are counted in `unplaced`.
+// Weekly points from the end of the seed month to today, plus today.
+function _cardBalanceHistory(balances, events, seedMonthName, today) {
+  today = today || new Date();
+  var todayStr = _ldate(today);
+  var seedMk = _ledgerMonthKey(seedMonthName) || '';
+  var start = seedMk
+    ? _ldate(new Date(+seedMk.slice(0, 4), +seedMk.slice(5, 7), 0))  // last day of seed month
+    : _ldate(new Date(today.getFullYear() - 1, today.getMonth(), today.getDate()));
+  var cur = 0, k;
+  for (k in balances) cur += balances[k] || 0;
+  var dated = [], unplaced = 0;
+  events.forEach(function (e) {
+    if (balances[e.key] === undefined) return;
+    var d = e.date || (e.mk ? e.mk + '-01' : '');
+    if (!d) { unplaced++; return; }
+    dated.push({ d: d, a: e.amt });
+  });
+  dated.sort(function (a, b) { return a.d < b.d ? 1 : a.d > b.d ? -1 : 0; }); // newest first
+  var samples = [];
+  var t = new Date(start + 'T12:00:00');
+  while (_ldate(t) < todayStr) { samples.push(_ldate(t)); t.setDate(t.getDate() + 7); }
+  samples.push(todayStr);
+  var pts = [], j = 0, after = 0;
+  for (var s = samples.length - 1; s >= 0; s--) {   // sweep newest -> oldest
+    while (j < dated.length && dated[j].d > samples[s]) { after += dated[j].a; j++; }
+    pts.push({ date: samples[s], balance: Math.round((cur - after) * 100) / 100 });
+  }
+  pts.reverse();
+  return { points: pts, from: start, unplaced: unplaced };
+}
+
+function _cardStatementBalances(balances, ctMeta, pmToKey, events) {
   var out = {};
   var today = new Date();
   var todayStr = _ldate(today);
@@ -1151,35 +1229,9 @@ function _cardStatementBalances(balances, ctMeta, pmToKey) {
     if (dateStr > closeStr[key] && dateStr <= todayStr) post[key] = (post[key] || 0) + amt;
   }
 
-  var i, rows;
-  rows = readSheet(LEDGER_TXNS) || [[]];
-  for (i = 1; i < rows.length; i++) {
-    var amt = _ln(rows[i][4]);
-    if (amt === null) continue;
-    // No date -> fall back to the row's month (col C), same as Fixed Log.
-    bump(pmToKey[String(rows[i][5] || '').trim()], amt, _ldate(rows[i][1]), _lmonth(rows[i][2]));
-  }
-  rows = readSheet(LEDGER_FIXED) || [[]];
-  for (i = 1; i < rows.length; i++) {
-    var src = String(rows[i][3] || '').trim();
-    if (!src || src === 'Checking') continue;
-    if (!_lb(rows[i][5])) continue;          // unpaid rows never hit the card
-    var famt = _ln(rows[i][4]);
-    if (famt === null) continue;
-    // No paid_date -> fall back to the row's month (col B); see bump().
-    bump(pmToKey[src], famt, _ldate(rows[i][6]), _ledgerMonthKey(rows[i][1]));
-  }
-  rows = readSheet('Card Payments') || [];
-  for (i = 0; i < rows.length; i++) {
-    var pamt = _ln(rows[i][2]);
-    if (pamt === null) continue;
-    var pdate = _ldate(rows[i][0]);
-    if (!pdate) {
-      var pmk = _ledgerMonthKey(String(rows[i][3] || ''));
-      pdate = pmk ? pmk + '-01' : '';
-    }
-    bump(String(rows[i][1] || '').trim(), pamt, pdate);
-  }
+  (events || _cardDatedEvents(pmToKey)).forEach(function (e) {
+    bump(e.key, e.amt, e.date, e.mk);
+  });
 
   for (k in closeStr) {
     var cur = Math.round((balances[k] || 0) * 100) / 100;

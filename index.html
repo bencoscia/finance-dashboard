@@ -418,7 +418,7 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .var-table td.vc{font-family:var(--mono);font-size:12px;text-align:right}
 
 /* ── ACCOUNT CARDS ── */
-.acct-cards-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px;margin-bottom:14px}
+.acct-cards-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,330px));justify-content:start;gap:12px;margin-bottom:14px}
 .acct-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--rl);padding:16px 18px;box-shadow:var(--shadow)}
 .acct-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
 .acct-card-name{font-weight:600;font-size:14px;color:var(--text)}
@@ -461,7 +461,7 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .pay-field textarea{width:100%;font-family:var(--mono);font-size:12px;padding:9px 12px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface2);color:var(--text);outline:none;resize:vertical}
 .pay-field textarea:focus{border-color:var(--blue-lt)}
 .pay-field input:disabled{opacity:.45;cursor:not-allowed}
-.acct-kpis{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:2px 0 10px}
+.acct-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,max-content));column-gap:24px;margin:2px 0 10px}
 .acct-kpis.one{grid-template-columns:1fr}
 .acct-kpi{display:flex;flex-direction:column;gap:3px;min-width:0}
 .acct-kpi-lbl{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
@@ -1327,8 +1327,7 @@ tr:hover .racts,tr.editing .racts{opacity:1}
         <div class="chart-head">
           <span class="chart-title">Total credit balance history</span>
           <div class="legend">
-            <span><span class="sw" style="background:var(--terra)"></span>Balance</span>
-            <span><span class="sw" style="background:var(--surface3)"></span>Limit</span>
+            <span id="credit-hist-note" style="color:var(--faint)">all cards, weekly, from the ledger</span>
           </div>
         </div>
         <div class="chart-wrap" style="height:220px"><canvas id="c-credit"></canvas></div>
@@ -7375,8 +7374,6 @@ function loadAccounts(){
   var cardTots = (allData && allData.cardTotals && allData.cardTotals.totals) || {};
   var cardCnts = (allData && allData.cardTotals && allData.cardTotals.counts) || {};
   var monthsCount = (allData && allData.cardTotals && allData.cardTotals.months) || 0;
-  var creditHistory = (allData && allData.creditHistory) || [];
-  var latestCredit  = creditHistory[0] || null;
   var loanTotal     = (allData && allData.loanTotal) || null;
 
   // Checking: prefer sheet-derived value, fall back to manually saved
@@ -7578,41 +7575,49 @@ function loadAccounts(){
     grid.appendChild(savCard);
   }
 
-  // Credit sheet aggregate snapshot
-  if(latestCredit){
-    var snapCard = document.createElement('div');
-    snapCard.className = 'acct-card';
-    var lastDate = new Date(latestCredit.date).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
-    var su = latestCredit.limit ? latestCredit.balance/latestCredit.limit : 0;
-    var suc = su>0.3?'high':su>0.1?'mid':'low';
-    snapCard.innerHTML =
+  // All-cards tile: computed from the ledger (same numbers as the card tiles),
+  // replacing the hand-logged Credit sheet snapshot.
+  var hist = cb.history || null;
+  if(cb.totalBalance != null){
+    var allCard = document.createElement('div');
+    allCard.className = 'acct-card';
+    var tb = cb.totalBalance, tl = cb.totalLimit || 0;
+    var stmtKeys = CARD_MAP.map(function(d){ return cards[d.sheetKey]; }).filter(Boolean);
+    var allStmt = stmtKeys.length && stmtKeys.every(function(c){ return c.statementBalance != null; })
+      ? stmtKeys.reduce(function(a,c){ return a + c.statementBalance; }, 0) : null;
+    var tu = tl ? tb / tl : null;
+    var tuc = tu == null ? '' : (tu > 0.3 ? 'high' : tu > 0.1 ? 'mid' : 'low');
+    // Change vs ~30 days ago, from the same history the chart draws.
+    var deltaTxt = '';
+    if(hist && hist.points && hist.points.length > 5){
+      var pts = hist.points, last = pts[pts.length-1];
+      var ago = new Date(last.date+'T12:00:00'); ago.setDate(ago.getDate()-30);
+      var agoStr = localDateStr(ago), prev = null;
+      for(var pi=pts.length-1; pi>=0; pi--){ if(pts[pi].date <= agoStr){ prev = pts[pi]; break; } }
+      if(prev){ var dlt = last.balance - prev.balance;
+        deltaTxt = (dlt >= 0 ? 'up ' : 'down ')+fmt(Math.abs(dlt),0)+' vs 30 days ago'; }
+    }
+    allCard.innerHTML =
       '<div class="acct-card-head">'+
-      '<span class="acct-card-name">Credit snapshot</span>'+
-      '<span class="acct-card-type credit">aggregate</span>'+
+      '<span class="acct-card-name">All cards</span>'+
+      '<span class="acct-card-type credit">total</span>'+
       '</div>'+
-      '<div class="acct-bal-row">'+
-      '<span class="acct-bal negative">'+fmt(latestCredit.balance,2)+'</span>'+
-      '<span class="acct-bal-label">closing balance '+lastDate+'</span>'+
+      '<div class="acct-kpis'+(allStmt!=null?'':' one')+'">'+
+        (allStmt != null
+          ? '<div class="acct-kpi primary"><span class="acct-kpi-lbl">Statements</span>'+
+            '<span class="acct-kpi-val">'+fmt(allStmt,2)+'</span>'+
+            '<span class="acct-kpi-sub">sum of last closes</span></div>' : '')+
+        '<div class="acct-kpi"><span class="acct-kpi-lbl">Current</span>'+
+          '<span class="acct-kpi-val">'+fmt(tb,2)+'</span>'+
+          '<span class="acct-kpi-sub">'+(tu!=null ? (tu*100).toFixed(1)+'% of '+fmtK(tl) : '')+'</span></div>'+
       '</div>'+
-      (latestCredit.limit
-        ? '<div class="acct-util-bar"><div class="acct-util-fill '+suc+'" style="width:'+Math.min(100,su*100).toFixed(1)+'%"></div></div>'+
-          '<div class="acct-util-label"><span>'+(su*100).toFixed(2)+'% utilized</span><span>limit: '+fmt(latestCredit.limit)+'</span></div>'
-        : '')+
-      '<div class="acct-updated">from Credit sheet · '+
-      (SCRIPT_URL&&!isDemo
-        ? '<a  style="cursor:pointer;color:var(--blue-lt)">log new snapshot</a>'
-        : 'demo mode')+
-      '</div>'+
-      '<div id="log-credit-form" style="display:none">'+
-      '<div class="acct-edit-row" style="margin-top:8px">'+
-      '<input type="number" step="0.01" id="ainp-snap-bal" placeholder="Balance…">'+
-      '<input type="number" step="1" id="ainp-snap-lim" placeholder="Limit…" style="width:90px">'+
-      '<button class="acct-save-btn" >Log</button>'+
-      '</div></div>';
-    grid.appendChild(snapCard);
+      (tu != null ? '<div class="acct-util-bar"><div class="acct-util-fill '+tuc+'" style="width:'+Math.min(100,tu*100).toFixed(1)+'%"></div></div>' : '')+
+      (hist && hist.unplaced ? '<div class="acct-alert">⚠ '+hist.unplaced+' card row(s) with no date or month left out of the history</div>' : '')+
+      (deltaTxt ? '<div class="acct-foot">'+esc(deltaTxt)+'</div>' : '');
+    grid.appendChild(allCard);
   }
 
-  renderCreditChart(creditHistory);
+  renderCreditChart(hist && hist.points);
 }
 
 function showLogCredit(){
@@ -7650,30 +7655,29 @@ async function logCreditSnapshot(){
 }
 
 
-function renderCreditChart(history){
-  if(!history||!history.length){ $('c-credit').parentElement.style.display='none'; return; }
-  $('c-credit').parentElement.style.display='block';
-  var labels   = history.slice().reverse().map(function(h){
-    return new Date(h.date).toLocaleDateString('en-US',{month:'short',year:'2-digit'});
+function renderCreditChart(points){
+  // points: [{date:'YYYY-MM-DD', balance}] oldest-first, from cardBalances.history.
+  // One series (total balance); no limit line -- at ~$150k it sat off-scale.
+  var wrap = $('c-credit').parentElement.parentElement;
+  if(!points || !points.length){ wrap.style.display='none'; return; }
+  wrap.style.display='';
+  var labels   = points.map(function(h){
+    return new Date(h.date+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'2-digit'});
   });
-  var balances = history.slice().reverse().map(function(h){ return h.balance; });
-  var limits   = history.slice().reverse().map(function(h){ return h.limit;   });
-  var maxBal   = Math.max.apply(null, balances.filter(function(v){ return v!=null; }));
-  var yMax     = Math.ceil(maxBal * 1.05 / 100) * 100; // round up to nearest $100
+  var balances = points.map(function(h){ return h.balance; });
   if(cCredit) cCredit.destroy();
   var t=chartTheme();
   cCredit = new Chart($('c-credit'),{
     type:'line',
     data:{ labels:labels, datasets:[
-      { label:'Balance', data:balances, borderColor:t.terra, borderWidth:2, pointRadius:3, pointBackgroundColor:t.terra, fill:false, tension:.3, order:1 },
-      { label:'Limit',   data:limits,   borderColor:t.grid,  borderWidth:1.5, borderDash:[4,4], pointRadius:0, fill:false, tension:0, order:2 }
+      { label:'Total balance', data:balances, borderColor:t.terra, borderWidth:2, pointRadius:0, pointHitRadius:6, fill:false, tension:.2 }
     ]},
     options:{ responsive:true, maintainAspectRatio:false,
-      plugins:{ legend:{display:false}, tooltip:{ callbacks:{ label:function(ctx){ return ctx.dataset.label+': '+fmt(ctx.parsed.y,2); }}}},
+      plugins:{ legend:{display:false}, tooltip:{ callbacks:{ label:function(ctx){ return 'Total balance: '+fmt(ctx.parsed.y,2); }}}},
       scales:{
-        x:{ ticks:{color:t.tick,font:{size:11},maxTicksLimit:14}, grid:{display:false}, border:{display:false} },
-        y:{ min:0, max:yMax,
-            ticks:{color:t.tick,font:{size:11},callback:function(v){return '$'+Math.round(v/1000)+'k';}},
+        x:{ ticks:{color:t.tick,font:{size:11},maxTicksLimit:12,autoSkip:true}, grid:{display:false}, border:{display:false} },
+        y:{ beginAtZero:true,
+            ticks:{color:t.tick,font:{size:11},callback:function(v){return '$'+(Math.abs(v)>=1000?(v/1000).toFixed(v%1000?1:0)+'k':v);}},
             grid:{color:t.grid}, border:{display:false} }
       }
     }

@@ -1734,7 +1734,11 @@ function _computeCardBalances() {
   // Statement balances: derived by rolling the CURRENT balance backwards over
   // everything dated after the last statement close, so the two figures are
   // consistent by construction and can never drift apart.
-  var stmts = _cardStatementBalances(balances, ctMeta, pmToKey);
+  var cardEvents = useLedger ? _cardDatedEvents(pmToKey) : null;
+  var stmts = _cardStatementBalances(balances, ctMeta, pmToKey, cardEvents);
+  // Total balance over time, computed from the ledger (replaces the
+  // hand-logged Credit sheet for the Accounts chart/tile). Ledger only.
+  var balHistory = useLedger ? _cardBalanceHistory(balances, cardEvents, SEED_MONTH) : null;
   _perfLap(_ct, 'statements');
 
   // Pending (review) flags from Txns col L, by payment method -> card key.
@@ -1814,6 +1818,7 @@ function _computeCardBalances() {
     checkingBalanceAlt:checkingBalanceAlt,
     checkingSource:    checkingSrc,
     checkingPending:   checkingPending,
+    history:           balHistory,       // {points:[{date,balance}], from, unplaced} or null
   };
 }
 
