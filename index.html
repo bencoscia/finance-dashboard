@@ -461,6 +461,12 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .pay-field textarea{width:100%;font-family:var(--mono);font-size:12px;padding:9px 12px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface2);color:var(--text);outline:none;resize:vertical}
 .pay-field textarea:focus{border-color:var(--blue-lt)}
 .pay-field input:disabled{opacity:.45;cursor:not-allowed}
+.urg-chip{background:var(--surface2);color:var(--muted);border:1px solid var(--border2)}
+.acct-card.urg-overdue{outline:3px solid var(--terra);outline-offset:-3px}
+.acct-card.urg-soon{outline:2px solid var(--amber);outline-offset:-2px}
+.acct-card.urg-week{outline:2px dashed var(--amber);outline-offset:-2px}
+.acct-card.urg-overdue .urg-chip{background:var(--terra);color:#fff;border-color:var(--terra);font-weight:700}
+.acct-card.urg-soon .urg-chip,.acct-card.urg-week .urg-chip{background:var(--amber-bg);color:var(--amber);border-color:var(--amber)}
 .acct-kpis{display:grid;grid-template-columns:1fr 1fr;column-gap:20px;margin:4px 0 12px}
 .acct-kpis.one{grid-template-columns:1fr}
 .acct-kpi{display:flex;flex-direction:column;gap:3px;min-width:0}
@@ -1315,11 +1321,6 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 
     <!-- ACCOUNTS -->
     <div id="tab-accounts" class="tab-panel">
-      <div class="metrics" id="acct-metrics">
-        <div class="metric"><div class="mlabel">Checking</div><div class="mval sk" style="height:26px;width:100px"> </div></div>
-        <div class="metric"><div class="mlabel">Credit balance</div><div class="mval sk" style="height:26px;width:100px"> </div></div>
-      </div>
-
       <!-- Account cards grid -->
       <div class="acct-cards-grid" id="acct-cards-grid"></div>
 
@@ -7356,6 +7357,25 @@ function renderFcfCard(){
 // Pending-review indicator for an account tile: nothing at all when zero.
 // Meaning is carried by the glyph + words + left rule, not the amber tint.
 // $29,800 -> $29.8k ; $153,100 -> $153k. Display only (limits), never money math.
+// Urgency of a credit tile, from the remaining statement balance and its due
+// date. ONE place decides order, outline and chip text, so they can't disagree.
+//   group 0: money still owed on the last statement, sorted by days to due
+//            (overdue = negative days, first); no due date sorts last in group.
+//   group 1: nothing owed (paid, $0/credit statement, or no statement data).
+// Outline tiers never rely on hue alone: overdue = thick solid, <=3 days =
+// solid, <=7 days = dashed; and the chip says it in words.
+function _acctUrgency(c, hasRem){
+  var owed = !!(hasRem && c.remainingStatement > 0);
+  if(!owed){
+    var paid = !!(hasRem && c.statementBalance > 0);
+    return { group: 1, days: Infinity, cls: '', chip: paid ? 'paid' : (hasRem ? 'nothing due' : 'credit') };
+  }
+  if(!c.dueDate) return { group: 0, days: Infinity, cls: '', chip: 'owed' };
+  var d = Math.round((new Date(c.dueDate+'T12:00:00') - new Date(localToday()+'T12:00:00')) / 864e5);
+  var chip = d < 0 ? 'overdue ' + (-d) + 'd' : d === 0 ? 'due today' : d === 1 ? 'due tomorrow' : 'due in ' + d + ' days';
+  var cls = d <= 0 ? 'urg-overdue' : d <= 3 ? 'urg-soon' : d <= 7 ? 'urg-week' : '';
+  return { group: 0, days: d, cls: cls, chip: chip };
+}
 function fmtK(n){
   if(n == null || !isFinite(n)) return '';
   var a = Math.abs(n);
@@ -7387,23 +7407,8 @@ function loadAccounts(){
   // Checking comes from the latest MONTH sheet, not Card Trackers
   var asOf = cb.checkingSource ? ' · ' + cb.checkingSource : '';
 
-  // Summary metrics
-  var totalBalance = cb.totalBalance != null ? cb.totalBalance : null;
-  var totalLimit   = cb.totalLimit   != null ? cb.totalLimit   : null;
-  var util = totalBalance != null && totalLimit ? totalBalance / totalLimit : null;
-
-  $('acct-metrics').innerHTML =
-    '<div class="metric"><div class="mlabel">Chase Checking</div>'+
-    '<div class="mval '+(checkingDisplay!=null&&checkingDisplay<500?'neg':'pos')+'">'+
-    (checkingDisplay!=null?fmt(checkingDisplay):'—')+'</div>'+
-    '<div class="msub">'+(checkingBal!=null?'from sheet'+asOf:'manually entered')+'</div></div>'+
-    '<div class="metric"><div class="mlabel">Total balance</div>'+
-    '<div class="mval '+(totalBalance!=null&&totalBalance>2000?'neg':'')+'">'+
-    (totalBalance!=null?fmt(totalBalance,2):'—')+'</div>'+
-    '<div class="msub">'+
-    (totalLimit?'of '+fmt(totalLimit)+' limit':'all cards')+
-    (util!=null?' · '+(util*100).toFixed(1)+'% utilization ('+(util<0.1?'excellent':util<0.3?'good':'review')+')':'')+
-    '</div></div>';
+  // (Top Checking / Total-balance bar removed 2026-11-29: both repeat the
+  // Checking and All-cards tiles.)
 
   renderFcfCard();
   var grid = $('acct-cards-grid');
@@ -7453,8 +7458,10 @@ function loadAccounts(){
       : '');
   grid.appendChild(chkCard);
 
-  // Credit cards
-  CARD_MAP.forEach(function(def){
+  // Credit cards -- built, then ordered by urgency (see _acctUrgency) between
+  // Checking (always first) and Savings / All cards (always last).
+  var creditTiles = [];
+  CARD_MAP.forEach(function(def, defIdx){
     var sheetCard = cards[def.sheetKey] || null;
     var balance   = sheetCard ? sheetCard.balance : null;
     var limit     = sheetCard ? sheetCard.limit   : (def.limit || null);
@@ -7494,6 +7501,7 @@ function loadAccounts(){
     var dueD = (sheetCard && sheetCard.dueDate)
       ? new Date(sheetCard.dueDate+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}) : '';
     var overdue = !!(hasRem && sheetCard.dueDate && sheetCard.remainingStatement > 0 && sheetCard.dueDate < localToday());
+    var urg = _acctUrgency(sheetCard, hasRem);
     var remSub = !hasRem ? ''
       : (sheetCard.remainingStatement === 0
           ? (sheetCard.statementBalance > 0 ? 'paid' : 'nothing due')
@@ -7572,14 +7580,21 @@ function loadAccounts(){
     card.innerHTML =
       '<div class="acct-card-head">'+
       '<span class="acct-card-name">'+esc(def.name)+'</span>'+
-      '<span class="acct-card-type credit">credit</span>'+
+      '<span class="acct-card-type urg-chip">'+esc(urg.chip)+'</span>'+
       '</div>'+
       kpiHtml + utilBar +
       pendingTileHtml(sheetCard && {count:sheetCard.pendingCount, total:sheetCard.pendingTotal})+
       alertHtml + footHtml +
       '<div class="acct-btn-row">' + addBtn + payBtn + voidBtn + '</div>';
-    grid.appendChild(card);
+    if(urg.cls) card.classList.add(urg.cls);
+    creditTiles.push({ el: card, urg: urg, idx: defIdx });
   });
+  creditTiles.sort(function(a, b){
+    if(a.urg.group !== b.urg.group) return a.urg.group - b.urg.group;
+    if(a.urg.days !== b.urg.days) return a.urg.days - b.urg.days;   // sooner first
+    return a.idx - b.idx;                                            // stable: CARD_MAP order
+  });
+  creditTiles.forEach(function(t){ grid.appendChild(t.el); });
 
   // Discover savings
   if(allData && allData.discoverBal){
