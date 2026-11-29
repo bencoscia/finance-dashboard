@@ -88,24 +88,13 @@ body{font-family:var(--sans);background:var(--bg);color:var(--text);min-height:1
    bottom line) are expressed directly on .nw-total-row and
    .var-section-total rather than as utility classes. */
 
-/* ── THIS WEEK ── */
-.tw-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.tw-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px}
-@media (max-width: 820px){ .tw-stats{grid-template-columns:1fr} }
-.tw-stat{padding:12px 16px}
-.tw-stat-val{font-family:var(--mono);font-size:24px;font-weight:500;letter-spacing:-.02em;line-height:1.2}
+/* ── tw-* card styles (from the retired This Week tab): still used by the
+   daycare schedule panel and the Net worth debt chart ── */
 .tw-stat-sub{font-size:11px;color:var(--muted);margin-top:3px}
-@media (max-width: 820px){ .tw-grid{grid-template-columns:1fr} }
 .tw-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--rl);padding:20px 24px;box-shadow:var(--shadow)}
 .tw-eyebrow{font-family:var(--mono);font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:10px}
 .tw-big{font-family:var(--mono);font-size:28px;font-weight:500;letter-spacing:-.02em;line-height:1.15}
-.tw-sub{font-size:12px;color:var(--muted);margin-top:4px}
 .tw-link{display:inline-block;margin-top:10px;font-size:12px;color:var(--green);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
-.tw-bar{position:relative;height:10px;background:var(--surface2);border:1px solid var(--border);border-radius:3px;margin-top:12px;overflow:visible}
-.tw-bar-fill{position:absolute;left:0;top:0;bottom:0;background:var(--green);border-radius:2px 0 0 2px;transition:width .5s ease}
-.tw-bar-fill.over{background:var(--terra)}
-.tw-bar-pace{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--gold)}
-.tw-bar-caption{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:6px;font-family:var(--mono)}
 
 /* ── QUICK ADD ── */
 .hdr-add{font-family:var(--sans);font-size:13px;font-weight:600;padding:7px 16px;background:var(--green);color:#fff;border:none;border-radius:var(--r);cursor:pointer}
@@ -1101,8 +1090,7 @@ tr:hover .racts,tr.editing .racts{opacity:1}
     <div id="banner" class="banner" style="display:none"></div>
 
     <div class="tabs">
-      <button class="tab-btn active"  data-tab="thisweek" aria-current="page"><span class="tl-long">This Week</span><span class="tl-short">Week</span></button>
-      <button class="tab-btn"         data-tab="accounts">Accounts</button>
+      <button class="tab-btn active"  data-tab="accounts" aria-current="page">Accounts</button>
       <button class="tab-btn"         data-tab="txns"><span class="tl-long">Transactions</span><span class="tl-short">Txns</span></button>
       <button class="tab-btn"         data-tab="fixed"><span class="tl-long">Recurring expenses</span><span class="tl-short">Recurring</span></button>
       <button class="tab-btn tab-sec" data-tab="budget">Budget</button>
@@ -1120,29 +1108,6 @@ tr:hover .racts,tr.editing .racts{opacity:1}
       <button class="more-item" type="button" data-action="moreGo" data-args="loans" data-short="Loans"><span class="mi-mark"></span>Student Loans</button>
       <button class="more-item" type="button" data-action="moreGo" data-args="mortgage" data-short="Mortgage"><span class="mi-mark"></span>Mortgage</button>
       <button class="more-item" type="button" data-action="moreGo" data-args="hsa" data-short="HSA"><span class="mi-mark"></span>HSA</button>
-    </div>
-
-    <!-- THIS WEEK -->
-    <div id="tab-thisweek" class="tab-panel active">
-      <div class="tw-stats" id="tw-grid">
-        <div class="tw-card tw-stat" id="tw-checking"><div class="tw-eyebrow">Checking</div><div class="tw-stat-val">—</div></div>
-        <div class="tw-card tw-stat" id="tw-cards"><div class="tw-eyebrow">Cards owed</div><div class="tw-stat-val">—</div></div>
-        <div class="tw-card tw-stat" id="tw-daycare"><div class="tw-eyebrow">Daycare</div><div class="tw-stat-val">—</div></div>
-      </div>
-      <div class="tw-card" id="tw-dc-sched" style="display:none;margin-bottom:14px">
-        <div class="tw-eyebrow">Daycare payment schedule</div>
-        <div class="dc-schedule-rows" id="dc-sched-rows"></div>
-      </div>
-      <div class="tw-grid">
-        <div class="tw-card" id="tw-budget"><div class="tw-eyebrow">This month</div><div class="tw-big sk" style="height:24px;width:120px"> </div></div>
-        <div class="tw-card" id="tw-networth"><div class="tw-eyebrow">Net worth</div><div class="tw-big sk" style="height:24px;width:120px"> </div></div>
-      </div>
-      <div class="tw-card" id="tw-debt" style="margin-top:14px">
-        <div class="tw-eyebrow">Total debt over time</div>
-        <div class="tw-big" id="tw-debt-total">—</div>
-        <div class="tw-stat-sub" id="tw-debt-sub" style="margin-top:4px">Loading projection…</div>
-        <div style="height:300px;position:relative;margin-top:16px"><canvas id="c-tw-debt"></canvas></div>
-      </div>
     </div>
 
     <!-- TRANSACTIONS -->
@@ -1278,6 +1243,14 @@ tr:hover .racts,tr.editing .racts{opacity:1}
         <div class="metric"><div class="mlabel">Home equity</div><div class="mval sk" style="height:26px;width:88px"> </div></div>
       </div>
 
+      <!-- Total debt over time (moved from the retired This Week tab) -->
+      <div class="tw-card" id="tw-debt" style="margin-bottom:14px">
+        <div class="tw-eyebrow">Total debt over time</div>
+        <div class="tw-big" id="tw-debt-total">—</div>
+        <div class="tw-stat-sub" id="tw-debt-sub" style="margin-top:4px">Loading projection…</div>
+        <div style="height:300px;position:relative;margin-top:16px"><canvas id="c-tw-debt"></canvas></div>
+      </div>
+
       <!-- Investment history chart (full history) -->
       <div class="chart-card" id="nw-hist-card" style="margin-bottom:14px">
         <div class="chart-head">
@@ -1330,9 +1303,15 @@ tr:hover .racts,tr.editing .racts{opacity:1}
     </div>
 
     <!-- ACCOUNTS -->
-    <div id="tab-accounts" class="tab-panel">
+    <div id="tab-accounts" class="tab-panel active">
       <!-- Account cards grid -->
       <div class="acct-cards-grid" id="acct-cards-grid"></div>
+
+      <!-- Daycare payment schedule (toggled from the Daycare tile) -->
+      <div class="tw-card" id="acct-dc-sched" style="display:none;margin-top:14px">
+        <div class="tw-eyebrow">Daycare payment schedule</div>
+        <div class="dc-schedule-rows" id="dc-sched-rows"></div>
+      </div>
 
       <!-- Credit balance history chart -->
       <div class="chart-card" style="margin-top:14px">
@@ -2620,19 +2599,18 @@ function renderAll(data){
   renderCashflow(monthly);
   renderVsTypical(monthly);
   // Transactions / Recurring / tag census load on first open of their tab (UX_SPEC 2C):
-  // This Week uses none of them, and they were 4 GETs + 1 POST on every boot.
+  // The landing tab (Accounts) uses none of them; they were 4 GETs + 1 POST on every boot.
   // (refreshData reloads whichever of those tabs is already loaded.)
   migrateLocalTags();      // both no-op unless a legacy localStorage key still exists
   migrateLocalPending();
   loadAccounts();
-  renderThisWeek();
   // Warm net worth in the background so the header band fills without a
   // tab visit (server caches it 5 min; nwData prevents refetch on tab click)
   if(!isDemo && SCRIPT_URL && !nwData && !_nwWarmScheduled){
     _nwWarmScheduled = true;   // renderAll runs twice on a snapshot boot: schedule once
     setTimeout(function(){ loadNetWorth(); }, 1200);
     // If the first warm attempt failed (slow compute / dropped response),
-    // try once more so the header band and This Week card still fill.
+    // try once more so the header band and the Net worth tile still fill.
     setTimeout(function(){ if(!nwData) loadNetWorth(); }, 15000);
   }
   perfMark('renderAll', perfNow()-_raT0);
@@ -2811,56 +2789,11 @@ function renderVsTypical(monthly){
 }
 
 // ── net worth ──
-// ── THIS WEEK ─────────────────────────────────────────────────
-function renderThisWeek(){
-  if(!$('tw-grid')) return;
-  // Each card isolated: one render error must not strand the others
-  [twChecking, twCards, twDaycare, twBudget, twNetWorth].forEach(function(fn){
-    try { fn(); } catch(e) { console.error('ThisWeek card failed:', fn.name, e); }
-  });
-  if(allData) perfBoot('thisweek');   // checking, cards, daycare, budget all drawn from allData
-  try { loadDebtChart(); } catch(e) { console.error('debt chart failed:', e); }
-}
-
-function twChecking(){
-  var el=$('tw-checking'); if(!el) return;
-  var cb=allData&&allData.cardBalances;
-  var bal=cb&&cb.checkingBalance!=null?cb.checkingBalance:null;
-  el.innerHTML='<div class="tw-eyebrow">Checking</div>'+
-    '<div class="tw-stat-val">'+(bal!=null?fmt(bal,2):'—')+'</div>'+
-    '<div class="tw-stat-sub">Chase</div>';
-}
-
-function twCards(){
-  var el=$('tw-cards'); if(!el) return;
-  var cards=allData&&allData.cardBalances&&allData.cardBalances.cards;
-  if(!cards){
-    el.innerHTML='<div class="tw-eyebrow">Cards owed</div><div class="tw-stat-val">—</div>';
-    return;
-  }
-  var today=new Date(); var dom=today.getDate();
-  var total=0, due=[];
-  CARD_MAP.forEach(function(c){
-    var info=cards[c.sheetKey]; if(!info||info.balance==null) return;
-    total+=info.balance;
-    if(info.balance<=0.005) return;
-    var day=parseInt(c.due)||0; if(!day) return;
-    var d=new Date(today.getFullYear(),today.getMonth(),day,12);
-    if(day<dom) d=new Date(today.getFullYear(),today.getMonth()+1,day,12);
-    var days=Math.round((d-new Date(today.getFullYear(),today.getMonth(),dom,12))/86400000);
-    var short=c.sheetKey==='Wells Fargo'?'WF':c.sheetKey==='Prime Visa'?'Prime':c.sheetKey;
-    due.push({short:short,days:days});
-  });
-  due.sort(function(a,b){return a.days-b.days;});
-  var hint=due.slice(0,2).map(function(x){return esc(x.short)+' '+x.days+'d';}).join(' · ');
-  el.innerHTML='<div class="tw-eyebrow">Cards owed</div>'+
-    '<div class="tw-stat-val">'+fmt(Math.round(total*100)/100,2)+'</div>'+
-    '<div class="tw-stat-sub">'+(hint?('next due: '+hint+' · '):'')+
-    '<span class="tw-link" style="margin-top:0" data-action="gotoAccounts">cards →</span></div>';
-}
-
-function twDaycare(){
-  var el=$('tw-daycare'); if(!el) return;
+// ── Accounts: Daycare tile ───────────────────────────────────
+// Next payment (each covers 4 open weeks) as a tile, ordered and coloured with
+// the cards by days to due (_urgClass). Returns its urgency.
+function renderDaycareTile(el){
+  if(!el) return null;
   // Compare calendar days, not instants: schedule Fridays are built by adding
   // 24h steps from DC_LAST_PAID, so across a DST change they drift to 11:00/13:00
   // and an instant compare against noon drops the payment on its own due day.
@@ -2874,56 +2807,54 @@ function twDaycare(){
     nextPay=r; nextIdx=i; break;
   }
   var md={month:'short',day:'numeric'};
-  var h='<div class="tw-eyebrow">Daycare</div>';
+  var urg, kpi, alert='';
   if(nextPay){
     var days=Math.round((dcDay(nextPay.friday)-today)/86400000);
-    // Urgency carried by glyph + wording + weight, never hue (protan)
-    var when=days<=0?'due today':'in '+days+'d';
-    if(days<=3) when='<strong>⚠ '+when+'</strong>';
-    h+='<div class="tw-stat-val">'+nextPay.friday.toLocaleDateString('en-US',md)+'</div>'+
-       '<div class="tw-stat-sub">'+fmt(DC_AMOUNT)+' · '+when+
-       (closedBefore.length?' · <span style="color:var(--gold)">◇ closed '+closedBefore[0].monday.toLocaleDateString('en-US',md)+'</span>':'')+'</div>'+
-       '<div class="tw-stat-sub">covers wk of '+nextPay.monday.toLocaleDateString('en-US',md)+' · '+
-       '<span class="tw-link" style="margin-top:0" data-action="toggleDcSchedule">schedule '+(DC_SCHEDULE_VISIBLE?'▲':'▼')+'</span></div>';
+    var chip=days<=0?'due today':days===1?'due tomorrow':'due in '+days+' days';
+    urg={ group:0, days:days, cls:_urgClass(days), chip:chip };
+    kpi='<div class="acct-kpi primary"><span class="acct-kpi-lbl">Next payment</span>'+
+        '<span class="acct-kpi-val">'+fmt(DC_AMOUNT,2)+'</span>'+
+        '<span class="acct-kpi-sub">due '+nextPay.friday.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})+'</span></div>'+
+        '<div class="acct-kpi"><span class="acct-kpi-lbl">Covers</span>'+
+        '<span class="acct-kpi-val" style="font-size:20px">4 wks</span>'+
+        '<span class="acct-kpi-sub">from Mon '+nextPay.monday.toLocaleDateString('en-US',md)+'</span></div>';
+    if(closedBefore.length)
+      alert='<div class="acct-alert muted">◇ Closed week of '+closedBefore[0].monday.toLocaleDateString('en-US',md)+' (no payment)</div>';
   } else {
-    h+='<div class="tw-stat-val">—</div><div class="tw-stat-sub">no upcoming payments in schedule</div>';
+    urg={ group:1, days:Infinity, cls:'', chip:'none scheduled' };
+    kpi='<div class="acct-kpi"><span class="acct-kpi-lbl">Next payment</span><span class="acct-kpi-val" style="color:var(--faint)">—</span>'+
+        '<span class="acct-kpi-sub">no upcoming payments in schedule</span></div>';
   }
-  el.innerHTML=h;
+  el.className='acct-card'+(urg.cls?' '+urg.cls:'');
+  el.innerHTML=
+    '<div class="acct-card-head"><span class="acct-card-name">Daycare</span>'+
+    '<span class="acct-card-type urg-chip">'+esc(urg.chip)+'</span></div>'+
+    '<div class="acct-kpis'+(nextPay?'':' one')+'">'+kpi+'</div>'+alert+
+    '<div class="acct-btn-row"><button class="acct-pay-btn" data-action="toggleDcSchedule" aria-expanded="'+DC_SCHEDULE_VISIBLE+'">'+
+    (DC_SCHEDULE_VISIBLE?'Hide schedule ▲':'Schedule ▼')+'</button></div>';
   renderDcSchedule(rows, nextIdx, today);
+  return urg;
 }
 
-function twBudget(){
-  var el=$('tw-budget'); if(!el) return;
-  var m=allData&&allData.monthly&&allData.monthly[0];
-  var h='<div class="tw-eyebrow">This month'+(m?' · '+esc(m.month):'')+'</div>';
-  if(!m){ el.innerHTML=h+'<div class="tw-big">—</div>'; return; }
-  var spent=m.totalExpenses||0;
-  var budget=(allData&&allData.budget)||13205;
-  var pct=Math.min(100, spent/budget*100);
-  var today=new Date();
-  var dim=new Date(today.getFullYear(),today.getMonth()+1,0).getDate();
-  var pace=today.getDate()/dim*100;
-  var isCur=m.month===today.toLocaleDateString('en-US',{month:'long'})+' '+today.getFullYear();
-  var over=spent>budget;
-  h+='<div class="tw-big">'+fmt(spent)+'<span style="font-size:13px;color:var(--muted)"> of '+fmt(budget)+'</span></div>'+
-     '<div class="tw-bar"><div class="tw-bar-fill'+(over?' over':'')+'" style="width:'+pct+'%"></div>'+
-     (isCur?'<div class="tw-bar-pace" style="left:'+Math.min(99,pace)+'%" title="month is '+Math.round(pace)+'% elapsed"></div>':'')+'</div>'+
-     '<div class="tw-bar-caption"><span>'+Math.round(spent/(budget||1)*100)+'% spent'+(over?' ⚠ over budget':'')+'</span>'+
-     (isCur?'<span>'+Math.round(pace)+'% elapsed</span>':'')+'</div>';
-  el.innerHTML=h;
-}
-
-function twNetWorth(){
-  var el=$('tw-networth'); if(!el) return;
-  var h='<div class="tw-eyebrow">Net worth</div>';
-  if(!nwData){ el.innerHTML=h+'<div class="tw-big">—</div><div class="tw-sub">loading…</div>'; return; }
-  perfBoot('tw.networth');
+// ── Accounts: Net worth tile (fills in when nwData arrives) ──
+function renderNetWorthTile(){
+  var el=$('acct-nw-tile'); if(!el) return;
+  var h='<div class="acct-card-head"><span class="acct-card-name">Net worth</span>'+
+        '<span class="acct-card-type urg-chip">assets − debt</span></div>';
+  if(!nwData){
+    el.innerHTML=h+'<div class="acct-kpis one"><div class="acct-kpi"><span class="acct-kpi-lbl">Net worth</span>'+
+      '<span class="acct-kpi-val" style="color:var(--faint)">—</span><span class="acct-kpi-sub">loading…</span></div></div>';
+    return;
+  }
+  perfBoot('acct.networth');
   var ms=nwData.projections&&nwData.projections[1]&&nwData.projections[1].milestone;
-  h+='<div class="tw-big">'+fmt(nwData.netWorth)+'</div>'+
-     '<div class="tw-sub">investments '+fmt(nwData.investments)+
-     (ms?' · $1M ~'+new Date(ms+'T12:00:00').toLocaleDateString('en-US',{month:'short',year:'numeric'})+' @ 8%':'')+'</div>'+
-     '<span class="tw-link" data-action="gotoNetWorth">details →</span>';
-  el.innerHTML=h;
+  el.innerHTML=h+
+    '<div class="acct-kpis"><div class="acct-kpi primary"><span class="acct-kpi-lbl">Net worth</span>'+
+      '<span class="acct-kpi-val">'+fmt(nwData.netWorth)+'</span>'+
+      '<span class="acct-kpi-sub">'+(ms?'$1M ~'+new Date(ms+'T12:00:00').toLocaleDateString('en-US',{month:'short',year:'numeric'})+' @ 8%':'&nbsp;')+'</span></div>'+
+    '<div class="acct-kpi"><span class="acct-kpi-lbl">Investments</span>'+
+      '<span class="acct-kpi-val">'+fmt(nwData.investments)+'</span><span class="acct-kpi-sub">incl. 529s</span></div></div>'+
+    '<div class="acct-btn-row"><button class="acct-pay-btn" data-action="gotoNetWorth">Details →</button></div>';
 }
 
 function gotoAccounts(){ var b=document.querySelector('.tab-btn[data-tab="accounts"]'); if(b) b.click(); }
@@ -3311,7 +3242,6 @@ async function submitQuickAdd(opts){
     }
     hideQuickAdd(); perfStep(trace,'closed');
     showBanner('Saved'+(qaInfo.length?' \u2014 '+qaInfo.join('; '):''),'ok');
-    renderThisWeek();
   }catch(e){
     $('qa-err').textContent=(e.message&&e.message.indexOf('fetch')>=0)
       ?'Network error — refresh to check if saved before trying again.'
@@ -3603,7 +3533,6 @@ async function outboxSend(entry, trace){
   catch(fe){ console.error('Quick Add follow-up failed:', fe); warn.push('a follow-up step failed: '+fe.message); }
   if(warn.length) showBanner('Saved '+esc(entry.label)+', but '+warn.join('; ')+'.','err');
   else showBanner('Saved '+esc(entry.label)+' '+fmt(entry.amount,2)+(info.length?' \u2014 '+info.join('; '):''),'ok');
-  try { renderThisWeek(); } catch(re){ console.error('renderThisWeek after save failed:', re); }
   return res;
 }
 
@@ -3770,7 +3699,7 @@ function renderNetWorth(nw){
   var accounts       = nw.accounts       || {};
 
   updateLedgerBand(investments);
-  twNetWorth();
+  renderNetWorthTile();
 
   // -- Headline metrics --
   $('nw-metrics').innerHTML =
@@ -4576,9 +4505,9 @@ function demoMortgage(){
     physicalAssetsBalance:314854.57, ledger:ledger};
 }
 
-// ============ THIS WEEK: stacked total-debt-over-time chart ============
-// Lives on the landing tab, so it must not block first paint: renderThisWeek
-// fires loadDebtChart() fire-and-forget. It reuses loanData/mortgageData if a
+// ============ NET WORTH TAB: stacked total-debt-over-time chart ============
+// (Moved from the retired This Week tab.) showTab('networth') fires
+// loadDebtChart() fire-and-forget, so it draws into a visible canvas. It reuses loanData/mortgageData if a
 // tab already loaded them, otherwise fetches in the background (and warms those
 // caches for the other tabs). Fetch-and-render once; resets to 'idle' on error
 // so a later render can retry. Stacked bands are separated by hue (blue vs
@@ -4604,7 +4533,7 @@ async function loadDebtChart(){
     if((ln && ln.error) || (mg && mg.error)){ debtChartState='idle'; return; } // allow retry
     renderDebtChart(ln, mg);
     debtChartState='done';
-    perfBoot('tw.debt');
+    perfBoot('nw.debt');
   }catch(e){
     debtChartState='idle';
     var sub=$('tw-debt-sub'); if(sub) sub.textContent='Debt projection unavailable right now.';
@@ -4706,9 +4635,6 @@ function applyFresh(fresh){
   [
     ['loadAccounts',    function(){ loadAccounts(); }],
     ['renderCardStrip', function(){ renderCardStrip(); }],
-    ['twChecking',      function(){ twChecking(); }],
-    ['twCards',         function(){ twCards(); }],
-    ['twBudget',        function(){ twBudget(); }],
     ['renderMonthly',   function(){ renderMonthly(monthly, budget); }],
     ['renderBreakdown', function(){ renderBreakdown(monthly); }],
     ['renderCashflow',  function(){ renderCashflow(monthly); }],
@@ -7195,11 +7121,11 @@ function daycareSchedule(){
 
 function dcDay(d){ var x=new Date(d); x.setHours(0,0,0,0); return x; }
 
-// Full schedule panel on This Week (folded in from the old Recurring-tab banner).
+// Full schedule panel under the Accounts tiles (toggled from the Daycare tile).
 // Rows from 2 before the next payment onward. State is carried by text
 // ("next" badge, "closed week" label) and opacity for past rows -- not hue.
 function renderDcSchedule(rows, nextIdx, today){
-  var panel=$('tw-dc-sched'), el=$('dc-sched-rows'); if(!panel||!el) return;
+  var panel=$('acct-dc-sched'), el=$('dc-sched-rows'); if(!panel||!el) return;
   panel.style.display=DC_SCHEDULE_VISIBLE?'block':'none';
   var h='', start=nextIdx<0?rows.length:Math.max(0, nextIdx-2);
   rows.forEach(function(s, i){
@@ -7219,7 +7145,7 @@ function renderDcSchedule(rows, nextIdx, today){
 
 function toggleDcSchedule(){
   DC_SCHEDULE_VISIBLE = !DC_SCHEDULE_VISIBLE;
-  twDaycare(); // re-renders tile arrow + panel together
+  renderDaycareTile($('acct-dc-tile')); // re-renders tile button + panel together
 }
 
 // ── ACCOUNTS TAB ─────────────────────────────────────────────
@@ -7385,9 +7311,10 @@ function _acctUrgency(c, hasRem){
   if(!c.dueDate) return { group: 0, days: Infinity, cls: '', chip: 'owed' };
   var d = Math.round((new Date(c.dueDate+'T12:00:00') - new Date(localToday()+'T12:00:00')) / 864e5);
   var chip = d < 0 ? 'overdue ' + (-d) + 'd' : d === 0 ? 'due today' : d === 1 ? 'due tomorrow' : 'due in ' + d + ' days';
-  var cls = d <= 0 ? 'urg-overdue' : d < 7 ? 'urg-red' : d < 14 ? 'urg-orange' : 'urg-yellow';
-  return { group: 0, days: d, cls: cls, chip: chip };
+  return { group: 0, days: d, cls: _urgClass(d), chip: chip };
 }
+// Days-to-due -> outline class. Shared by card and Daycare tiles.
+function _urgClass(d){ return d <= 0 ? 'urg-overdue' : d < 7 ? 'urg-red' : d < 14 ? 'urg-orange' : 'urg-yellow'; }
 function fmtK(n){
   if(n == null || !isFinite(n)) return '';
   var a = Math.abs(n);
@@ -7601,6 +7528,10 @@ function loadAccounts(){
     if(urg.cls) card.classList.add(urg.cls);
     creditTiles.push({ el: card, urg: urg, idx: defIdx });
   });
+  // Daycare: a payment with a due date, so it sorts with the cards.
+  var dcEl = document.createElement('div'); dcEl.id = 'acct-dc-tile';
+  var dcUrg = renderDaycareTile(dcEl);
+  if(dcUrg) creditTiles.push({ el: dcEl, urg: dcUrg, idx: -1 });
   creditTiles.sort(function(a, b){
     if(a.urg.group !== b.urg.group) return a.urg.group - b.urg.group;
     if(a.urg.days !== b.urg.days) return a.urg.days - b.urg.days;   // sooner first
@@ -7666,6 +7597,13 @@ function loadAccounts(){
     grid.appendChild(allCard);
   }
 
+  // Net worth: always the last tile; filled when nwData arrives.
+  var nwEl = document.createElement('div');
+  nwEl.className = 'acct-card'; nwEl.id = 'acct-nw-tile';
+  grid.appendChild(nwEl);
+  renderNetWorthTile();
+
+  if(allData) perfBoot('accounts');   // landing tab drawn from allData
   renderCreditChart(hist && hist.points);
 }
 
@@ -9059,7 +8997,7 @@ function showTab(id,btn){
   if(id==='fixed' && !curMonthFx && $('msel-fx').value) loadFixed($('msel-fx').value, true);
   if(id==='loans')    loadLoans();
   if(id==='mortgage') loadMortgage();
-  if(id==='networth'){ loadNetWorth(); loadEquity(); }
+  if(id==='networth'){ loadNetWorth(); loadEquity(); loadDebtChart(); }
   if(id==='hsa'){ loadHsa(); hsaCalcInit(); }
 }
 
