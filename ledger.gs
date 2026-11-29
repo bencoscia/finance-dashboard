@@ -1014,6 +1014,7 @@ function ledgerGetTransactionsByCard(pm, limitStr) {
     if (amt === null) continue;
     var cat = String(r[6] || 'onetime');
     results.push({
+      id: parseInt(r[0], 10),   // drawer rows are click-to-edit only when id is present
       month: _ledgerMonthName(_lmonth(r[2]) || _lmonth(r[1])),
       date: _ldate(r[1]),
       description: String(r[3] || ''),
@@ -1048,6 +1049,33 @@ function ledgerGetTransactionsByCard(pm, limitStr) {
         paymentMethod: pm,
         discretionary: false, ben: false, jenna: false, pending: false,
         source: 'payment'
+      });
+    }
+  }
+  // Paid recurring (Fixed Log) rows charged to this card. They already count
+  // in the card's balance (_computeCardBalances step 1b), so omitting them made
+  // the drawer disagree with the tile. Same predicate as the balance: paid,
+  // non-Checking source, numeric amount, not the seed month; source compared
+  // through _pmToSheetKey so a label alias can't split the two views.
+  if (sheetKey) {
+    var seedMk = _ledgerMonthKey(cfg().seedMonth);
+    var fx = readSheet(LEDGER_FIXED) || [[]];
+    for (i = 1; i < fx.length; i++) {
+      var fsrc = String(fx[i][3] || '').trim();
+      if (!fsrc || fsrc === 'Checking' || _pmToSheetKey(fsrc) !== sheetKey) continue;
+      if (!_lb(fx[i][5])) continue;
+      var famt = _ln(fx[i][4]);
+      var fmk = _lmonth(fx[i][1]);
+      if (famt === null || !fmk || fmk === seedMk) continue;
+      results.push({
+        month: _ledgerMonthName(fmk),
+        // undated paid row: month start, same fallback as the statement split
+        date: _ldate(fx[i][6]) || fmk + '-01',
+        description: String(fx[i][2] || ''),
+        cost: Math.round(famt * 100) / 100,
+        paymentMethod: pm,
+        discretionary: false, ben: false, jenna: false, pending: false,
+        source: 'fixed'          // no id -> not click-to-edit (that jumps to Txns)
       });
     }
   }

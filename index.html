@@ -5774,7 +5774,7 @@ function renderCardDrawer(txns){
     rows.forEach(function(t){
       var isPay = t.source==='payment';
       var sourceTag = t.source && t.source !== 'transaction'
-        ? '<span class="cdr-source '+esc(t.source)+'">'+esc(t.source)+'</span>' : '';
+        ? '<span class="cdr-source '+esc(t.source)+'">'+esc(t.source==='fixed'?'recurring':t.source)+'</span>' : '';
       var discTag = t.discretionary ? '<span class="cdr-disc" title="Discretionary">disc</span>' : '';
       var pendTag = t.pending ? '<span class="cdr-pend" title="Pending review">\u23f3</span>' : '';
       var editable = !isPay && t.id != null;
