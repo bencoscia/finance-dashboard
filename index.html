@@ -7484,6 +7484,7 @@ function loadAccounts(){
       : '';
 
     var hasStmt = !!(sheetCard && sheetCard.statementBalance != null);
+    var hasRem  = !!(hasStmt && sheetCard.remainingStatement != null); // older backend: fall back to Statement
     var stD = (hasStmt && sheetCard.statementDate)
       ? new Date(sheetCard.statementDate+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'})
       : '';
@@ -7493,9 +7494,18 @@ function loadAccounts(){
     var kpiHtml =
       '<div class="acct-kpis'+(hasStmt?'':' one')+'">'+
         (hasStmt
-          ? '<div class="acct-kpi primary"><span class="acct-kpi-lbl">Statement</span>'+
-            '<span class="acct-kpi-val">'+fmt(sheetCard.statementBalance,2)+'</span>'+
-            '<span class="acct-kpi-sub">'+(stD?'closed '+esc(stD):'&nbsp;')+'</span></div>'
+          ? (hasRem
+              // Remaining statement balance (statement minus payments/credits
+              // since close) is what's still due; the full statement is the sub-line.
+              ? '<div class="acct-kpi primary"><span class="acct-kpi-lbl">Left to pay</span>'+
+                '<span class="acct-kpi-val">'+fmt(sheetCard.remainingStatement,2)+'</span>'+
+                '<span class="acct-kpi-sub" title="Statement closed '+esc(stD)+': '+fmt(sheetCard.statementBalance,2)+
+                  (sheetCard.paidSinceClose ? '; paid/credited since: '+fmt(sheetCard.paidSinceClose,2) : '')+'">'+
+                  (sheetCard.remainingStatement === 0 && sheetCard.statementBalance > 0 ? 'paid · ' : '')+
+                  'of '+fmt(sheetCard.statementBalance,2)+(stD?' · '+esc(stD):'')+'</span></div>'
+              : '<div class="acct-kpi primary"><span class="acct-kpi-lbl">Statement</span>'+
+                '<span class="acct-kpi-val">'+fmt(sheetCard.statementBalance,2)+'</span>'+
+                '<span class="acct-kpi-sub">'+(stD?'closed '+esc(stD):'&nbsp;')+'</span></div>')
           : '')+
         '<div class="acct-kpi"><span class="acct-kpi-lbl">Current</span>'+curVal+
           '<span class="acct-kpi-sub">'+esc(curSub)+'</span></div>'+
@@ -7583,8 +7593,8 @@ function loadAccounts(){
     allCard.className = 'acct-card';
     var tb = cb.totalBalance, tl = cb.totalLimit || 0;
     var stmtKeys = CARD_MAP.map(function(d){ return cards[d.sheetKey]; }).filter(Boolean);
-    var allStmt = stmtKeys.length && stmtKeys.every(function(c){ return c.statementBalance != null; })
-      ? stmtKeys.reduce(function(a,c){ return a + c.statementBalance; }, 0) : null;
+    var allStmt = stmtKeys.length && stmtKeys.every(function(c){ return c.remainingStatement != null; })
+      ? stmtKeys.reduce(function(a,c){ return a + c.remainingStatement; }, 0) : null;
     var tu = tl ? tb / tl : null;
     var tuc = tu == null ? '' : (tu > 0.3 ? 'high' : tu > 0.1 ? 'mid' : 'low');
     // Change vs ~30 days ago, from the same history the chart draws.
@@ -7604,9 +7614,9 @@ function loadAccounts(){
       '</div>'+
       '<div class="acct-kpis'+(allStmt!=null?'':' one')+'">'+
         (allStmt != null
-          ? '<div class="acct-kpi primary"><span class="acct-kpi-lbl">Statements</span>'+
+          ? '<div class="acct-kpi primary"><span class="acct-kpi-lbl">Left to pay</span>'+
             '<span class="acct-kpi-val">'+fmt(allStmt,2)+'</span>'+
-            '<span class="acct-kpi-sub">sum of last closes</span></div>' : '')+
+            '<span class="acct-kpi-sub">on last statements</span></div>' : '')+
         '<div class="acct-kpi"><span class="acct-kpi-lbl">Current</span>'+
           '<span class="acct-kpi-val">'+fmt(tb,2)+'</span>'+
           '<span class="acct-kpi-sub">'+(tu!=null ? (tu*100).toFixed(1)+'% of '+fmtK(tl) : '')+'</span></div>'+

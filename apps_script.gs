@@ -1774,6 +1774,8 @@ function _computeCardBalances() {
       closeDay:        meta.closeDay != null ? meta.closeDay : null,
       statementDate:   st.closeDate || null,
       statementBalance: st.statement != null ? st.statement : null,
+      remainingStatement: st.remaining != null ? st.remaining : null,
+      paidSinceClose:  st.paidSinceClose != null ? st.paidSinceClose : null,
       sinceStatement:  st.sinceClose != null ? st.sinceClose : null,
       statementNote:   st.note || null,
     };

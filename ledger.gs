@@ -1210,7 +1210,7 @@ function _cardStatementBalances(balances, ctMeta, pmToKey, events) {
   }
   if (!has) return out;
 
-  var post = {}, undated = {};
+  var post = {}, credits = {}, undated = {};
   // monthKey ('YYYY-MM', optional): fallback for an undated row. A month that
   // ENDS on or before the close is provably pre-close (already inside the
   // statement balance -> no effect); one that STARTS after the close is
@@ -1226,7 +1226,10 @@ function _cardStatementBalances(balances, ctMeta, pmToKey, events) {
       if (mStart > closeStr[key]) dateStr = mStart;      // wholly post-close
     }
     if (!dateStr) { undated[key] = (undated[key] || 0) + 1; return; }
-    if (dateStr > closeStr[key] && dateStr <= todayStr) post[key] = (post[key] || 0) + amt;
+    if (dateStr > closeStr[key] && dateStr <= todayStr) {
+      post[key] = (post[key] || 0) + amt;
+      if (amt < 0) credits[key] = (credits[key] || 0) + amt;  // payments, refunds, cash back
+    }
   }
 
   (events || _cardDatedEvents(pmToKey)).forEach(function (e) {
@@ -1236,9 +1239,16 @@ function _cardStatementBalances(balances, ctMeta, pmToKey, events) {
   for (k in closeStr) {
     var cur = Math.round((balances[k] || 0) * 100) / 100;
     var since = Math.round((post[k] || 0) * 100) / 100;
+    var stmt  = Math.round((cur - since) * 100) / 100;
+    // Remaining statement balance = statement minus every payment/credit
+    // posted since the close (how issuers define it), floored at 0. Charges
+    // since the close never reduce it.
+    var paidSince = Math.round(-(credits[k] || 0) * 100) / 100;
     out[k] = {
       closeDate:  closeStr[k],
-      statement:  Math.round((cur - since) * 100) / 100,
+      statement:  stmt,
+      remaining:  Math.max(0, Math.round((stmt - paidSince) * 100) / 100),
+      paidSinceClose: paidSince,
       sinceClose: since,
       note: undated[k]
         // undated counts Txns AND paid Fixed Log rows (Card Payments always
