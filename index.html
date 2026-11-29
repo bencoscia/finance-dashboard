@@ -418,10 +418,10 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .var-table td.vc{font-family:var(--mono);font-size:12px;text-align:right}
 
 /* ── ACCOUNT CARDS ── */
-.acct-cards-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-bottom:14px}
+.acct-cards-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px;margin-bottom:14px}
 .acct-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--rl);padding:16px 18px;box-shadow:var(--shadow)}
 .acct-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
-.acct-card-name{font-weight:600;font-size:13px;color:var(--text)}
+.acct-card-name{font-weight:600;font-size:14px;color:var(--text)}
 .acct-card-type{font-family:var(--mono);font-size:10px;padding:2px 7px;border-radius:4px;font-weight:500}
 .acct-card-type.checking{background:var(--blue-bg);color:var(--blue);border:1px solid var(--blue-bd)}
 .acct-card-type.credit{background:var(--terra-bg);color:var(--terra);border:1px solid var(--terra-bd)}
@@ -461,6 +461,17 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .pay-field textarea{width:100%;font-family:var(--mono);font-size:12px;padding:9px 12px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface2);color:var(--text);outline:none;resize:vertical}
 .pay-field textarea:focus{border-color:var(--blue-lt)}
 .pay-field input:disabled{opacity:.45;cursor:not-allowed}
+.acct-kpis{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:2px 0 10px}
+.acct-kpis.one{grid-template-columns:1fr}
+.acct-kpi{display:flex;flex-direction:column;gap:3px;min-width:0}
+.acct-kpi-lbl{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.acct-kpi-val{font-family:var(--mono);font-size:22px;font-weight:500;letter-spacing:-.02em;line-height:1.1;color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
+.acct-kpi.primary .acct-kpi-val{font-weight:700}
+.acct-kpi-val.positive{color:var(--green)}
+.acct-kpi-sub{font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acct-alert{font-size:12px;color:var(--amber);margin:6px 0 0}
+.acct-alert.muted{color:var(--faint)}
+.acct-foot{font-size:12px;color:var(--faint);margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .acct-stmt{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:6px 0 4px;margin-bottom:6px;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
 .acct-stmt-lbl{font-family:var(--mono);font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
 .acct-stmt-val{font-family:var(--mono);font-size:14px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
@@ -7344,6 +7355,14 @@ function renderFcfCard(){
 
 // Pending-review indicator for an account tile: nothing at all when zero.
 // Meaning is carried by the glyph + words + left rule, not the amber tint.
+// $29,800 -> $29.8k ; $153,100 -> $153k. Display only (limits), never money math.
+function fmtK(n){
+  if(n == null || !isFinite(n)) return '';
+  var a = Math.abs(n);
+  if(a < 1000) return fmt(n,0);
+  var k = a/1000, t = (k < 100 ? (Math.round(k*10)/10) : Math.round(k)) + 'k';
+  return (n < 0 ? '-$' : '$') + t;
+}
 function pendingTileHtml(p){
   if(!p || !p.count) return '';
   return '<div class="acct-pending" title="Transactions flagged for review (\u23f3 on the Transactions tab)">'+
@@ -7451,54 +7470,67 @@ function loadAccounts(){
       ? '<span class="acct-bal '+(balance < 0 ? 'positive' : 'negative')+'">'+fmt(balance,2)+'</span>'
       : '<span class="acct-bal" style="color:var(--faint)">—</span>';
 
-    var utilHtml = '';
-    if(limit && balance != null && balance > 0){
-      var u = balance / limit;
-      var uc = u > 0.3 ? 'high' : u > 0.1 ? 'mid' : 'low';
-      utilHtml =
-        '<div class="acct-util-bar"><div class="acct-util-fill '+uc+'" style="width:'+Math.min(100,u*100).toFixed(1)+'%"></div></div>'+
-        '<div class="acct-util-label">'+
-        '<span>'+(u*100).toFixed(1)+'% of '+fmt(limit)+' limit</span>'+
-        (txnCount?'<span>'+txnCount+((allData&&allData.cardTotals&&allData.cardTotals.from)?' charges, TTM':' txns, TTM')+'</span>':'')+'</div>';
-    }
+    // ── Glanceable layout (2026-11-29) ──────────────────────────────
+    // Two figures side by side: STATEMENT (what you pay) and CURRENT (what
+    // you owe now), each with one short sub-line. Utilization is a thin bar
+    // whose text sits under CURRENT. Everything else is one muted footer
+    // line; exceptions (pending, statement note, overpaid) stay visible
+    // because they need action. Labels are words, never colour alone.
+    var u = (limit && balance != null && balance > 0) ? balance / limit : null;
+    var uc = u == null ? '' : (u > 0.3 ? 'high' : u > 0.1 ? 'mid' : 'low');
+    var utilBar = u == null ? '' :
+      '<div class="acct-util-bar" title="'+(u*100).toFixed(1)+'% of '+fmt(limit)+' limit">'+
+      '<div class="acct-util-fill '+uc+'" style="width:'+Math.min(100,u*100).toFixed(1)+'%"></div></div>';
+    var curSub = balance == null ? 'not found'
+      : balance < 0 ? 'credit (overpaid)'
+      : u != null ? Math.round(u*100)+'% of '+fmtK(limit)
+      : '';
 
-    // Statement balance: what was owed at the last close (what you actually
-    // pay), vs the live balance which includes charges made since. Shown only
-    // when Card Trackers 'Statement Date' has a closing day -- never guessed.
-    var stmtHtml = '';
-    if(sheetCard && sheetCard.statementBalance != null){
-      var stD = sheetCard.statementDate
-        ? new Date(sheetCard.statementDate+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'})
-        : '';
-      var since = sheetCard.sinceStatement || 0;
-      stmtHtml =
-        '<div class="acct-stmt">'+
-          '<span class="acct-stmt-lbl">Statement bal'+(stD?' (closed '+esc(stD)+')':'')+'</span>'+
-          '<span class="acct-stmt-val">'+fmt(sheetCard.statementBalance,2)+'</span>'+
-        '</div>'+
-        (since ? '<div class="acct-updated" style="color:var(--faint)">'+
-                 fmt(since,2)+' charged since close</div>' : '')+
-        (sheetCard.statementNote ? '<div class="acct-updated" style="color:var(--amber)">\u26a0 '+
-                 esc(sheetCard.statementNote)+'</div>' : '');
-    } else if(sheetCard && sheetCard.closeDay == null && balance != null){
-      stmtHtml = '<div class="acct-updated" style="color:var(--faint)">'+
-        'Statement bal: set closing day (1-31) in Card Trackers \u201cStatement Date\u201d</div>';
-    }
+    var hasStmt = !!(sheetCard && sheetCard.statementBalance != null);
+    var stD = (hasStmt && sheetCard.statementDate)
+      ? new Date(sheetCard.statementDate+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'})
+      : '';
+    var curVal = balance != null
+      ? '<span class="acct-kpi-val '+(balance < 0 ? 'positive' : '')+'">'+fmt(balance,2)+'</span>'
+      : '<span class="acct-kpi-val" style="color:var(--faint)">—</span>';
+    var kpiHtml =
+      '<div class="acct-kpis'+(hasStmt?'':' one')+'">'+
+        (hasStmt
+          ? '<div class="acct-kpi primary"><span class="acct-kpi-lbl">Statement</span>'+
+            '<span class="acct-kpi-val">'+fmt(sheetCard.statementBalance,2)+'</span>'+
+            '<span class="acct-kpi-sub">'+(stD?'closed '+esc(stD):'&nbsp;')+'</span></div>'
+          : '')+
+        '<div class="acct-kpi"><span class="acct-kpi-lbl">Current</span>'+curVal+
+          '<span class="acct-kpi-sub">'+esc(curSub)+'</span></div>'+
+      '</div>';
 
-    var histHtml = '';
-    if(histTotal != null){
-      var ttmAvg = monthsCount > 0 ? histTotal / monthsCount : 0;
-      // Ledger-backed totals (UX_SPEC 2A) carry from/to: say the window in words.
+    // Exceptions only.
+    var alertHtml = '';
+    if(hasStmt && sheetCard.statementNote)
+      alertHtml += '<div class="acct-alert">⚠ '+esc(sheetCard.statementNote)+'</div>';
+    if(sheetCard && sheetCard.closeDay == null && balance != null)
+      alertHtml += '<div class="acct-alert muted">Statement: set closing day in Card Trackers “Statement Date”</div>';
+
+    // One muted footer line; the long form lives in the tooltip.
+    var lastPayment = sheetCard ? sheetCard.lastPayment : null;
+    var lastDate    = sheetCard ? sheetCard.lastDate    : null;
+    // 'YYYY-MM-DD' parsed bare is UTC midnight = the previous evening in ET; pin to noon.
+    var lastPayDate = lastDate ? new Date(String(lastDate).slice(0,10)+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}) : '';
+    var foot = [], footTip = [];
+    if(lastPayment != null && lastPayment !== 0){
+      foot.push('Paid '+fmt(Math.abs(lastPayment),0)+(lastPayDate?' '+lastPayDate:''));
+      footTip.push('Last payment: '+fmt(Math.abs(lastPayment),2)+(lastPayDate?' on '+lastPayDate:''));
+    }
+    if(histTotal != null && monthsCount > 0){
+      foot.push('avg '+fmt(histTotal/monthsCount,0)+'/mo');
       var ctW = allData && allData.cardTotals;
-      var winTxt = (ctW && ctW.from && ctW.to) ? mkeyWords(ctW.from)+' to '+mkeyWords(ctW.to)+', ' : '';
-      histHtml = '<div class="acct-updated">TTM avg: '+fmt(ttmAvg,2)+'/mo <span style="color:var(--faint)">('+winTxt+fmt(histTotal,2)+' over '+monthsCount+' mo)</span></div>';
-    } else {
-      histHtml = '<div class="acct-updated" style="color:var(--faint)">no transactions found</div>';
+      footTip.push('TTM avg '+fmt(histTotal/monthsCount,2)+'/mo'+
+        ((ctW && ctW.from && ctW.to) ? ' ('+mkeyWords(ctW.from)+' to '+mkeyWords(ctW.to)+')' : '')+
+        ': '+fmt(histTotal,2)+' over '+monthsCount+' mo'+(txnCount?', '+txnCount+' charges':''));
     }
-
-    if(balance != null && balance < 0){
-      histHtml += '<div class="acct-updated" style="color:var(--green)">Credit balance (overpaid)</div>';
-    }
+    if(hasStmt && sheetCard.sinceStatement) footTip.push(fmt(sheetCard.sinceStatement,2)+' charged since close');
+    var footHtml = foot.length
+      ? '<div class="acct-foot" title="'+esc(footTip.join('\n'))+'">'+esc(foot.join(' · '))+'</div>' : '';
 
     var addBtn = isDemo ? '' :
       '<button class="acct-pay-btn" data-action="qaAddForPm" data-pm="'+esc(def.pm)+'"'+
@@ -7507,21 +7539,12 @@ function loadAccounts(){
       '<button class="acct-pay-btn" data-action="payCard" data-key="'+esc(def.sheetKey)+
       '" data-name="'+esc(def.name)+'" data-balance="'+(balance!=null?balance:0)+
       '" title="Record a payment">+ Payment</button>';
-
-    // Last payment info + void button
-    var lastPayment = sheetCard ? sheetCard.lastPayment : null;
-    var lastDate    = sheetCard ? sheetCard.lastDate    : null;
-    var lastPayHtml = '';
-    var voidBtn     = '';
-    if(lastPayment != null && lastPayment !== 0){
-      var lastPayAmt = fmt(Math.abs(lastPayment), 2);
-      var lastPayDate = lastDate ? new Date(lastDate).toLocaleDateString('en-US',{month:'short',day:'numeric'}) : '';
-      lastPayHtml = '<div class="acct-updated" style="color:var(--faint)">Last pmt: '+lastPayAmt+(lastPayDate?' on '+lastPayDate:'')+'</div>';
-      if(!isDemo){
-        voidBtn = '<button class="acct-void-btn" data-action="voidCard" data-key="'+esc(def.sheetKey)+
-          '" data-name="'+esc(def.name)+'" data-amount="'+Math.abs(lastPayment)+
-          '" data-date="'+esc(lastPayDate||'')+'">Void last</button>';
-      }
+    var voidBtn = '';
+    if(!isDemo && lastPayment != null && lastPayment !== 0){
+      voidBtn = '<button class="acct-void-btn" data-action="voidCard" data-key="'+esc(def.sheetKey)+
+        '" data-name="'+esc(def.name)+'" data-amount="'+Math.abs(lastPayment)+
+        '" data-date="'+esc(lastPayDate||'')+'" title="Void last payment ('+
+        fmt(Math.abs(lastPayment),2)+(lastPayDate?' on '+esc(lastPayDate):'')+')">Void last</button>';
     }
 
     card.style.cursor = 'pointer';
@@ -7532,11 +7555,9 @@ function loadAccounts(){
       '<span class="acct-card-name">'+esc(def.name)+'</span>'+
       '<span class="acct-card-type credit">credit</span>'+
       '</div>'+
-      '<div class="acct-bal-row">'+balHtml+
-      '<span class="acct-bal-label">'+(balance!=null?(balance<0?'credit balance':'current balance'):'not found')+'</span>'+
-      '</div>'+
+      kpiHtml + utilBar +
       pendingTileHtml(sheetCard && {count:sheetCard.pendingCount, total:sheetCard.pendingTotal})+
-      stmtHtml + histHtml + utilHtml + lastPayHtml +
+      alertHtml + footHtml +
       '<div class="acct-btn-row">' + addBtn + payBtn + voidBtn + '</div>';
     grid.appendChild(card);
   });
