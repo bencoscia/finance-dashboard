@@ -401,6 +401,7 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .fx-table td.fx-cost.negative{color:var(--green)}
 .fx-table td.fx-date{font-family:var(--mono);font-size:11px;color:var(--faint);width:110px;text-align:right}
 .fx-table td.fx-date.unpaid{color:var(--amber)}
+.fx-table td.fx-date.nodate{color:var(--amber);font-style:italic}
 
 /* custom checkbox for paid status */
 .fx-check-box{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:5px;border:2px solid var(--border2);cursor:pointer;transition:background .15s,border-color .15s;flex-shrink:0;user-select:none}
@@ -1787,6 +1788,7 @@ function initEventListeners(){
     'chkDeposit':     function(){ showChkModal('deposit'); },
     'editFixedName':  function(e){ var el=e.target.closest('[data-action]'); editFixedName(parseFloat(el.dataset.args), el); },
     'editFixedCost':  function(e){ var el=e.target.closest('[data-action]'); editFixedCost(parseFloat(el.dataset.args), el); },
+    'editFixedDate':  function(e){ var el=e.target.closest('[data-action]'); editFixedDate(parseFloat(el.dataset.args), el); },
     'chkWithdrawal':  function(){ showChkModal('withdrawal'); },
     'showQuickAdd':       showQuickAdd,
     'hideQuickAdd':       hideQuickAdd,
@@ -2242,7 +2244,7 @@ function staleFailed(msg){
 // dispatcher; the same map generates the dimming CSS, so the two can't drift.
 var STALE_BLOCKED = {
   editRow:1, delRow:1, showSplitModal:1, splitFromAddRow:1, submitSplit:1, drawerEditTxn:1,
-  togglePaid:1, editFixedName:1, editFixedCost:1, toggleRowPending:1,
+  togglePaid:1, editFixedName:1, editFixedCost:1, editFixedDate:1, toggleRowPending:1,
   editVarEntry:1, saveVarEdit:1, delVarEntry:1,
   voidCard:1,
   reimburseHsa:1, submitHsaReimburse:1, approveHsa:1, editHsa:1, submitHsaEdit:1, deleteHsa:1
@@ -6193,7 +6195,9 @@ function renderFixedTab(){
       '<td class="fx-name'+(isPaid?' paid-name':'')+'" id="fxname-'+i+'" title="Click to edit name" data-action="editFixedName" data-args="'+i+'" style="cursor:text">'+esc(f.name)+'<span class="edit-hint">✎</span></td>'+
       '<td class="fx-src">'+esc(f.source)+'</td>'+
       '<td class="fx-cost '+costClass+'" id="fxcost-'+i+'" title="Click to edit amount" data-action="editFixedCost" data-args="'+i+'" style="cursor:text">'+fmt(f.cost,2)+'<span class="edit-hint">✎</span></td>'+
-      '<td class="fx-date'+(isPaid?'':notDue?' unpaid" style="color:var(--faint)"':' unpaid')+'" id="fxdate-'+i+'">'+(isPaid&&f.paidDate?f.paidDate:notDue?'n/a':'unpaid')+'</td>'+
+      (isPaid
+        ? '<td class="fx-date'+(f.paidDate?'':' nodate')+'" id="fxdate-'+i+'" title="Click to edit payment date" data-action="editFixedDate" data-args="'+i+'" style="cursor:text">'+(f.paidDate?esc(f.paidDate):'no date')+'<span class="edit-hint">✎</span></td>'
+        : '<td class="fx-date'+(notDue?' unpaid" style="color:var(--faint)"':' unpaid')+'" id="fxdate-'+i+'">'+(notDue?'n/a':'unpaid')+'</td>')+
       '</tr>';
   });
 
@@ -6232,14 +6236,59 @@ function updateFxRow(i){
     row.className='fx-paid';
     box.className='fx-check-box checked';
     nameCell.className='fx-name paid-name';
-    dateCell.className='fx-date';
-    dateCell.textContent=f.paidDate||'paid';
+    _fxDateCell(dateCell, i, f);
   } else {
     row.className='';
     box.className='fx-check-box';
     nameCell.className='fx-name';
     dateCell.className='fx-date unpaid';
     dateCell.textContent='unpaid';
+    dateCell.removeAttribute('data-action'); dateCell.removeAttribute('title'); dateCell.style.cursor='';
+  }
+}
+// Paid row's date cell: editable, and a blank date is labelled in words
+// (not just colour) so undated rows are findable.
+function _fxDateCell(td, i, f){
+  td.className='fx-date'+(f.paidDate?'':' nodate');
+  td.setAttribute('data-action','editFixedDate'); td.setAttribute('data-args', String(i));
+  td.title='Click to edit payment date'; td.style.cursor='text';
+  td.textContent=f.paidDate||'no date';
+  var h=document.createElement('span'); h.className='edit-hint'; h.textContent='\u270e'; td.appendChild(h);
+}
+// Edit a PAID row's payment date. Backend (ledgerUpdateFixed paid_date) refuses
+// it on unpaid rows; we never offer it there. Blank/invalid/future input is
+// rejected client-side -- a blank would make the server stamp TODAY, silently.
+function editFixedDate(i, td){
+  if(td.querySelector('input')) return;
+  var f=fixedData.fixed[i];
+  if(!f || !f.paid) return;
+  var inp=document.createElement('input');
+  inp.type='date'; inp.value=f.paidDate||''; inp.max=localToday();
+  inp.className='ei'; inp.style.width='130px';
+  var cancelled=false;
+  inp.onclick=function(e){ e.stopPropagation(); };
+  inp.onblur=function(){ if(cancelled){ _fxDateCell(td,i,fixedData.fixed[i]); return; } saveFixedDate(i,td,inp); };
+  inp.onkeydown=function(e){ if(e.key==='Enter') inp.blur(); if(e.key==='Escape'){ cancelled=true; inp.blur(); } };
+  td.textContent=''; td.appendChild(inp);
+  inp.focus();
+}
+async function saveFixedDate(i, td, inp){
+  var f=fixedData.fixed[i];
+  var v=inp.value;
+  if(!v || v===f.paidDate){ _fxDateCell(td,i,f); return; }
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(v) || v>localToday()){
+    _fxDateCell(td,i,f); showBanner('Payment date must be a real date, not in the future.','err'); return;
+  }
+  fixedData.fixed[i]=Object.assign({},f,{paidDate:v});
+  _fxDateCell(td,i,fixedData.fixed[i]);
+  if(!isDemo&&SCRIPT_URL){
+    try {
+      var dRes = await apiPost(SCRIPT_URL,{action:'ledgerUpdateFixed', idemKey:genIdemKey('fx'), id:f.id, paid_date:v});
+      afterWrite(dRes, 'fixedDate');   // moves the row across a card's statement close
+    } catch(e){
+      fixedData.fixed[i]=f; _fxDateCell(td,i,f);
+      showBanner('Save failed: '+e.message,'err');
+    }
   }
 }
 
