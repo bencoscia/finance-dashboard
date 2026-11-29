@@ -1101,8 +1101,20 @@ function _cardStatementBalances(balances, ctMeta, pmToKey) {
   if (!has) return out;
 
   var post = {}, undated = {};
-  function bump(key, amt, dateStr) {
+  // monthKey ('YYYY-MM', optional): fallback for an undated row. A month that
+  // ENDS on or before the close is provably pre-close (already inside the
+  // statement balance -> no effect); one that STARTS after the close is
+  // provably post-close. Only a month straddling the close is truly
+  // unplaceable and counts toward the warning. (Was: every undated row in all
+  // history warned -- e.g. Sep 2025 iCloud rows vs a Nov 2026 close.)
+  function bump(key, amt, dateStr, monthKey) {
     if (!key || closeStr[key] === undefined) return;
+    if (!dateStr && monthKey) {
+      var mStart = monthKey + '-01';
+      var mEnd   = _ldate(new Date(+monthKey.slice(0, 4), +monthKey.slice(5, 7), 0));
+      if (mEnd <= closeStr[key]) return;                 // wholly pre-close
+      if (mStart > closeStr[key]) dateStr = mStart;      // wholly post-close
+    }
     if (!dateStr) { undated[key] = (undated[key] || 0) + 1; return; }
     if (dateStr > closeStr[key] && dateStr <= todayStr) post[key] = (post[key] || 0) + amt;
   }
@@ -1121,8 +1133,8 @@ function _cardStatementBalances(balances, ctMeta, pmToKey) {
     if (!_lb(rows[i][5])) continue;          // unpaid rows never hit the card
     var famt = _ln(rows[i][4]);
     if (famt === null) continue;
-    // A paid row with no paid_date can't be placed either side of the close.
-    bump(pmToKey[src], famt, _ldate(rows[i][6]));
+    // No paid_date -> fall back to the row's month (col B); see bump().
+    bump(pmToKey[src], famt, _ldate(rows[i][6]), _ledgerMonthKey(rows[i][1]));
   }
   rows = readSheet('Card Payments') || [];
   for (i = 0; i < rows.length; i++) {
