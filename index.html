@@ -656,6 +656,7 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .card-drawer-row:hover{background:var(--surface2)}
 .cdr-date{font-family:var(--mono);font-size:11px;color:var(--faint);white-space:nowrap;flex-shrink:0;width:72px}
 .cdr-desc{flex:1;font-size:13px;color:var(--text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cdr-date.editable{cursor:text;text-decoration:underline dotted;text-underline-offset:2px}
 .cdr-source{font-family:var(--mono);font-size:9px;padding:2px 5px;border-radius:3px;flex-shrink:0;text-transform:uppercase}
 .cdr-source.groceries{background:var(--green-bg);color:var(--green)}
 .cdr-source.gas{background:var(--amber-bg);color:var(--amber)}
@@ -1805,6 +1806,7 @@ function initEventListeners(){
     'sortTxns':           function(e){ var el=e.target.closest('[data-action]'); sortTxns(el.dataset.sort); },
     'jumpToPending':      jumpToPending,
     'openCheckingDrawer': openCheckingDrawer,
+    'drawerEditDate':     function(e){ var el=e.target.closest('[data-action]'); if(el) drawerEditDate(el); },
     'drawerEditTxn':      function(e){
       var el=e.target.closest('[data-args]'); if(!el) return;
       var raw=el.dataset.args, k=raw.indexOf(',');
@@ -2243,7 +2245,7 @@ function staleFailed(msg){
 // Controls that act on a displayed row or balance (D1). Gated in the click
 // dispatcher; the same map generates the dimming CSS, so the two can't drift.
 var STALE_BLOCKED = {
-  editRow:1, delRow:1, showSplitModal:1, splitFromAddRow:1, submitSplit:1, drawerEditTxn:1,
+  editRow:1, delRow:1, showSplitModal:1, splitFromAddRow:1, submitSplit:1, drawerEditTxn:1, drawerEditDate:1,
   togglePaid:1, editFixedName:1, editFixedCost:1, editFixedDate:1, toggleRowPending:1,
   editVarEntry:1, saveVarEdit:1, delVarEntry:1,
   voidCard:1,
@@ -5705,6 +5707,57 @@ function drawerEditTxn(id, month){
   });
 }
 
+// ── DRAWER DATE EDIT ──────────────────────────────────────────
+// ref = 'txn:<id>' (Txns -> ledgerSetTxnDate) or 'fixed:<id>' (paid Fixed Log
+// row -> ledgerUpdateFixed paid_date). Card payments and income have no ref:
+// not editable here. Everything else about a row still edits in its own tab.
+function _cdrDateCell(date, ref){
+  var md = esc((date||'').slice(5));
+  if(!ref) return '<span class="cdr-date">'+md+'</span>';
+  return '<span class="cdr-date editable" data-action="drawerEditDate" data-ref="'+esc(ref)+
+         '" data-date="'+esc(date||'')+'" title="Click to change date">'+md+'</span>';
+}
+function drawerEditDate(el){
+  if(el.querySelector('input')) return;
+  var ref = el.dataset.ref, old = el.dataset.date || '';
+  var inp = document.createElement('input');
+  inp.type='date'; inp.value=old; inp.max=localToday(); inp.className='ei'; inp.style.width='130px';
+  var done=false, cancelled=false;
+  inp.onclick=function(e){ e.stopPropagation(); };
+  inp.onkeydown=function(e){ if(e.key==='Enter') inp.blur(); if(e.key==='Escape'){ cancelled=true; e.stopPropagation(); inp.blur(); } };
+  inp.onblur=function(){
+    if(done) return; done=true;
+    var v=inp.value;
+    if(cancelled || !v || v===old){ el.textContent=old.slice(5); return; }
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(v) || v>localToday()){
+      el.textContent=old.slice(5); showBanner('Date must be a real date, not in the future.','err'); return;
+    }
+    el.textContent=v.slice(5);
+    _saveDrawerDate(ref, v, el, old);
+  };
+  el.textContent=''; el.appendChild(inp); inp.focus();
+}
+async function _saveDrawerDate(ref, v, el, old){
+  if(isDemo || !SCRIPT_URL) return;
+  var k=ref.indexOf(':'), kind=ref.slice(0,k), id=ref.slice(k+1);
+  var payload = kind==='txn'
+    ? {action:'ledgerSetTxnDate', idemKey:genIdemKey('dd'), id:id, date:v}
+    : {action:'ledgerUpdateFixed', idemKey:genIdemKey('dd'), id:id, paid_date:v};
+  try {
+    var res = await apiPost(SCRIPT_URL, payload);
+    afterWrite(res, 'drawerDate');
+    // Reload so sort order, month grouping and the checking running balance
+    // come from the server, never patched locally.
+    if(_drawerMode==='checking') openCheckingDrawer();
+    else openCardDrawer(_drawerPm, $('cdr-title').textContent);
+    if(curMonthTxn && kind==='txn') loadTxns(curMonthTxn, true);
+    if(curMonthFx && kind==='fixed') loadFixed(curMonthFx, true);
+  } catch(e){
+    el.textContent=old.slice(5);
+    showBanner('Save failed: '+e.message,'err');
+  }
+}
+
 function renderCheckingDrawer(entries){
   if(!entries || !entries.length){
     $('cdr-body').innerHTML = '<div class="card-drawer-empty">No checking activity found</div>';
@@ -5726,7 +5779,7 @@ function renderCheckingDrawer(entries){
       var neg = e.amount < 0;
       html +=
         '<div class="card-drawer-row">'+
-        '<span class="cdr-date">'+(e.date||'').slice(5)+'</span>'+
+        _cdrDateCell(e.date, e.txnId!=null ? 'txn:'+e.txnId : e.fixedId!=null ? 'fixed:'+e.fixedId : '')+
         '<span class="cdr-desc" title="'+esc(e.description)+'">'+esc(e.description)+'</span>'+
         (e.pending ? '<span class="cdr-pend" title="Pending review">\u23f3</span>' : '')+
         srcTag+
@@ -5782,7 +5835,7 @@ function renderCardDrawer(txns){
         '<div class="card-drawer-row'+(editable?' editable':'')+'"'+
           (editable?' data-action="drawerEditTxn" data-args="'+t.id+','+esc(t.month)+'"'+
                     ' title="Edit this transaction"':'')+'>'+
-        '<span class="cdr-date">'+(t.date||'').slice(5)+'</span>'+  // show MM-DD
+        _cdrDateCell(t.date, t.source==='payment' ? '' : (t.id!=null ? 'txn:'+t.id : t.fixedId!=null ? 'fixed:'+t.fixedId : ''))+
         '<span class="cdr-desc" title="'+esc(t.description)+'">'+esc(t.description)+'</span>'+
         pendTag + sourceTag + discTag +
         '<span class="cdr-amt'+(isPay?' positive':'')+'">'+fmt(t.cost,2)+'</span>'+

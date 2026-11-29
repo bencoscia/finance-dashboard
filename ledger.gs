@@ -904,6 +904,7 @@ function _ledgerCheckingEvents(seedMonth) {
       amount: -amt,
       description: String(txnRows[i][3] || '') || (cat === 'gas' ? 'Gas' : 'Transaction'),
       source: cat === 'transfer' ? 'transfer' : 'txn',
+      txnId: parseInt(txnRows[i][0], 10),
       pending: _lb(txnRows[i][LEDGER_COL_PENDING - 1])
     });
   }
@@ -919,6 +920,7 @@ function _ledgerCheckingEvents(seedMonth) {
       date: _ldate(fixedRows[i][6]) || (mk + '-01'),
       amount: -famt,
       description: String(fixedRows[i][2] || '') + ' (recurring)',
+      fixedId: parseInt(fixedRows[i][0], 10),
       source: 'fixed'
     });
   }
@@ -980,6 +982,7 @@ function getLedgerCheckingHistory(limitStr) {
       amount: Math.round(events[i].amount * 100) / 100,
       balance: Math.round(running * 100) / 100,
       source: events[i].source,
+      txnId: events[i].txnId, fixedId: events[i].fixedId, // drawer date edit
       pending: !!events[i].pending
     });
   }
@@ -1075,6 +1078,7 @@ function ledgerGetTransactionsByCard(pm, limitStr) {
         cost: Math.round(famt * 100) / 100,
         paymentMethod: pm,
         discretionary: false, ben: false, jenna: false, pending: false,
+        fixedId: parseInt(fx[i][0], 10), // date edit -> ledgerUpdateFixed paid_date
         source: 'fixed'          // no id -> not click-to-edit (that jumps to Txns)
       });
     }
@@ -1195,6 +1199,36 @@ function _cardStatementBalances(balances, ctMeta, pmToKey) {
 }
 
 // -- WRITE: ledgerSetPending --------------------------------------------------
+// -- WRITE: ledgerSetTxnDate -------------------------------------------------
+// Date-only edit (drawer). Narrow on purpose: ledgerUpdateTxn rewrites the
+// whole row and the drawer doesn't hold every field (category, tags), so a
+// full update from there could clobber them. Month rule: col C is an explicit
+// books assignment (a Jul-1 charge may sit in June). If it was the DATE's own
+// month (or blank/malformed, e.g. '2026-7'), it follows the new date; an
+// explicit different assignment is kept.
+function ledgerSetTxnDate(p) {
+  if (!p.id) return { error: 'ledgerSetTxnDate needs id.' };
+  var d = _ldate(p.date);
+  if (!d) return { error: 'Invalid date (need YYYY-MM-DD).' };
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(LEDGER_TXNS);
+  if (!sheet) return { error: 'Sheet not found: ' + LEDGER_TXNS };
+  return _ledgerWithLock(function () {
+    invalidateSheet(LEDGER_TXNS);
+    var values = readSheet(sheet);
+    var row = _ledgerFindRowById(values, p.id);
+    if (row < 0) return { error: 'Txn id ' + p.id + ' not found.' };
+    var r = values[row - 1];
+    var oldMk = _lmonth(r[2]), oldDateMk = _lmonth(r[1]);
+    var mk = (!oldMk || oldMk === oldDateMk) ? d.slice(0, 7) : oldMk;
+    sheet.getRange(row, 2, 1, 2).setValues([[d, mk]]);
+    SpreadsheetApp.flush();
+    invalidateLedgerCache();
+    invalidateSheet(LEDGER_TXNS);
+    return { ok: true, id: parseInt(p.id, 10), date: d, month: mk };
+  });
+}
+
 // Review flag on a txn (Txns col L). Lives in the Sheet, not localStorage, for
 // the same reason tags do: it must be visible on every device, and the account
 // tiles count it server-side. Absolute value (TRUE / blank), so a retry
