@@ -462,11 +462,21 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .pay-field textarea:focus{border-color:var(--blue-lt)}
 .pay-field input:disabled{opacity:.45;cursor:not-allowed}
 .urg-chip{background:var(--surface2);color:var(--muted);border:1px solid var(--border2)}
-.acct-card.urg-overdue{outline:3px solid var(--terra);outline-offset:-3px}
-.acct-card.urg-soon{outline:2px solid var(--amber);outline-offset:-2px}
-.acct-card.urg-week{outline:2px dashed var(--amber);outline-offset:-2px}
-.acct-card.urg-overdue .urg-chip{background:var(--terra);color:#fff;border-color:var(--terra);font-weight:700}
-.acct-card.urg-soon .urg-chip,.acct-card.urg-week .urg-chip{background:var(--amber-bg);color:var(--amber);border-color:var(--amber)}
+/* Urgency scale: red <1wk, orange 1-2wk, yellow 2wk+, green clear. Outline via
+   `outline` (no layout shift). Chip text is a darker shade of each hue so it
+   stays readable; the words carry the meaning regardless. */
+:root{--urg-red:#C0392B;--urg-red-bg:#FBEAE7;--urg-orange:#E07B1F;--urg-orange-ink:#9A4C08;--urg-orange-bg:#FDF0E3;
+      --urg-yellow:#D9B21E;--urg-yellow-ink:#6F5A00;--urg-yellow-bg:#FBF5D9;--urg-green:#2E7D5B;--urg-green-bg:#E9F1EC}
+.acct-card.urg-overdue{outline:3px solid var(--urg-red);outline-offset:-3px;background:var(--urg-red-bg)}
+.acct-card.urg-red{outline:2px solid var(--urg-red);outline-offset:-2px}
+.acct-card.urg-orange{outline:2px solid var(--urg-orange);outline-offset:-2px}
+.acct-card.urg-yellow{outline:2px solid var(--urg-yellow);outline-offset:-2px}
+.acct-card.urg-green{outline:2px solid var(--urg-green);outline-offset:-2px}
+.acct-card.urg-overdue .urg-chip{background:var(--urg-red);color:#fff;border-color:var(--urg-red);font-weight:700}
+.acct-card.urg-red .urg-chip{background:var(--urg-red-bg);color:var(--urg-red);border-color:var(--urg-red);font-weight:600}
+.acct-card.urg-orange .urg-chip{background:var(--urg-orange-bg);color:var(--urg-orange-ink);border-color:var(--urg-orange)}
+.acct-card.urg-yellow .urg-chip{background:var(--urg-yellow-bg);color:var(--urg-yellow-ink);border-color:var(--urg-yellow)}
+.acct-card.urg-green .urg-chip{background:var(--urg-green-bg);color:var(--urg-green);border-color:var(--urg-green)}
 .acct-kpis{display:grid;grid-template-columns:1fr 1fr;column-gap:20px;margin:4px 0 12px}
 .acct-kpis.one{grid-template-columns:1fr}
 .acct-kpi{display:flex;flex-direction:column;gap:3px;min-width:0}
@@ -7362,18 +7372,20 @@ function renderFcfCard(){
 //   group 0: money still owed on the last statement, sorted by days to due
 //            (overdue = negative days, first); no due date sorts last in group.
 //   group 1: nothing owed (paid, $0/credit statement, or no statement data).
-// Outline tiers never rely on hue alone: overdue = thick solid, <=3 days =
-// solid, <=7 days = dashed; and the chip says it in words.
+// Scale (Ben, 2026-11-29): red < 1 week, orange 1-2 weeks, yellow 2+ weeks,
+// green nothing owed. Past due is red + thicker line + tinted tile + filled
+// chip. The chip always says it in words too.
 function _acctUrgency(c, hasRem){
   var owed = !!(hasRem && c.remainingStatement > 0);
   if(!owed){
     var paid = !!(hasRem && c.statementBalance > 0);
-    return { group: 1, days: Infinity, cls: '', chip: paid ? 'paid' : (hasRem ? 'nothing due' : 'credit') };
+    // No statement data at all -> unknown, so no colour claim.
+    return { group: 1, days: Infinity, cls: hasRem ? 'urg-green' : '', chip: paid ? 'paid' : (hasRem ? 'nothing due' : 'no statement') };
   }
   if(!c.dueDate) return { group: 0, days: Infinity, cls: '', chip: 'owed' };
   var d = Math.round((new Date(c.dueDate+'T12:00:00') - new Date(localToday()+'T12:00:00')) / 864e5);
   var chip = d < 0 ? 'overdue ' + (-d) + 'd' : d === 0 ? 'due today' : d === 1 ? 'due tomorrow' : 'due in ' + d + ' days';
-  var cls = d <= 0 ? 'urg-overdue' : d <= 3 ? 'urg-soon' : d <= 7 ? 'urg-week' : '';
+  var cls = d <= 0 ? 'urg-overdue' : d < 7 ? 'urg-red' : d < 14 ? 'urg-orange' : 'urg-yellow';
   return { group: 0, days: d, cls: cls, chip: chip };
 }
 function fmtK(n){
@@ -7532,7 +7544,7 @@ function loadAccounts(){
 
     // Exceptions only.
     var alertHtml = '';
-    if(overdue) alertHtml += '<div class="acct-alert">\u26a0 Past due: '+fmt(sheetCard.remainingStatement,2)+' was due '+esc(dueD)+'</div>';
+    if(overdue) alertHtml += '<div class="acct-alert" style="color:var(--urg-red);font-weight:600">\u26a0 Past due: '+fmt(sheetCard.remainingStatement,2)+' was due '+esc(dueD)+'</div>';
     if(hasStmt && sheetCard.statementNote)
       alertHtml += '<div class="acct-alert">⚠ '+esc(sheetCard.statementNote)+'</div>';
     if(sheetCard && sheetCard.closeDay == null && balance != null)
