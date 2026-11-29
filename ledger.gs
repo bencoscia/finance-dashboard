@@ -1124,7 +1124,8 @@ function _cardStatementBalances(balances, ctMeta, pmToKey) {
   for (i = 1; i < rows.length; i++) {
     var amt = _ln(rows[i][4]);
     if (amt === null) continue;
-    bump(pmToKey[String(rows[i][5] || '').trim()], amt, _ldate(rows[i][1]));
+    // No date -> fall back to the row's month (col C), same as Fixed Log.
+    bump(pmToKey[String(rows[i][5] || '').trim()], amt, _ldate(rows[i][1]), _lmonth(rows[i][2]));
   }
   rows = readSheet(LEDGER_FIXED) || [[]];
   for (i = 1; i < rows.length; i++) {
@@ -1156,7 +1157,9 @@ function _cardStatementBalances(balances, ctMeta, pmToKey) {
       statement:  Math.round((cur - since) * 100) / 100,
       sinceClose: since,
       note: undated[k]
-        ? undated[k] + ' paid recurring row(s) have no payment date -- excluded from the split'
+        // undated counts Txns AND paid Fixed Log rows (Card Payments always
+        // resolve via their month) -- don't name one source.
+        ? undated[k] + ' row(s) with no date in the current cycle -- excluded from the split'
         : null
     };
   }
