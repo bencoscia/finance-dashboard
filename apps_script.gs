@@ -1385,7 +1385,12 @@ var CT_COL_PAYMENT = 5;  // E: last payment amount
 var CT_COL_UTIL    = 6;  // F: utilization %
 var CT_COL_DUE     = 7;  // G: payment due date
 var CT_COL_SEED    = 8;  // H: seed balance at start of tracking period
-var CT_COL_CLOSE   = 9;  // I: statement closing DAY of month (1-31), entered by hand
+// Statement closing DAY of month (1-31) = the issuer's 'statement date', entered
+// by hand. Located by HEADER (row 1 cell exactly 'Statement Date', case-
+// insensitive; currently col J), never by position: a positional read of col I
+// ('Statement Balance') parsed a $12.40 balance as close day 12. No header => null.
+// Values must be the CLOSING day, not the due day (col G) -- they differ by ~3 wks.
+var CT_CLOSE_HEADER = /^\s*statement\s*date\s*$/i;
 
 var CP_COL_DATE    = 1;  // A: payment date
 var CP_COL_CARD    = 2;  // B: card name
@@ -1478,6 +1483,10 @@ function _computeCardBalances() {
   var ctMeta  = {};
   if (ctSheet) {
     var ctVals = ctSheet.getDataRange().getValues();
+    var closeCol = -1;   // 0-based; -1 => no 'Statement Date' header => all null
+    (ctVals[0] || []).forEach(function(h, j) {
+      if (closeCol < 0 && CT_CLOSE_HEADER.test(String(h || ''))) closeCol = j;
+    });
     for (var i = 1; i < ctVals.length; i++) {
       var name = String(ctVals[i][CT_COL_CARD-1]||'').trim();
       if (!name || name === 'TOTAL') continue;
@@ -1493,10 +1502,13 @@ function _computeCardBalances() {
         // grace periods vary by issuer (and by card within an issuer), so a
         // guessed close date would produce a confidently wrong statement
         // balance. Blank column I => statement balance reported as null.
-        closeDay:          (function(v){
-          var d = parseInt(v, 10);
-          return (isFinite(d) && d >= 1 && d <= 31) ? d : null;
-        })(ctVals[i][CT_COL_CLOSE-1]),
+        // Strict: a whole number 1-31 only. parseInt would accept 12.4 or
+        // '12th'; a Date-formatted cell (1/12/1900) is rejected, not coerced.
+        closeDay:          closeCol < 0 ? null : (function(v){
+          var d = (typeof v === 'number') ? v
+                : (/^\s*\d{1,2}\s*$/.test(String(v)) ? Number(v) : NaN);
+          return (Number.isInteger(d) && d >= 1 && d <= 31) ? d : null;
+        })(ctVals[i][closeCol]),
       };
     }
   }

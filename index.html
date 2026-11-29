@@ -7362,7 +7362,7 @@ function loadAccounts(){
 
     // Statement balance: what was owed at the last close (what you actually
     // pay), vs the live balance which includes charges made since. Shown only
-    // when Card Trackers col I has a closing day -- never guessed.
+    // when Card Trackers 'Statement Date' has a closing day -- never guessed.
     var stmtHtml = '';
     if(sheetCard && sheetCard.statementBalance != null){
       var stD = sheetCard.statementDate
@@ -7380,7 +7380,7 @@ function loadAccounts(){
                  esc(sheetCard.statementNote)+'</div>' : '');
     } else if(sheetCard && sheetCard.closeDay == null && balance != null){
       stmtHtml = '<div class="acct-updated" style="color:var(--faint)">'+
-        'Statement bal: set closing day in Card Trackers col I</div>';
+        'Statement bal: set closing day (1-31) in Card Trackers \u201cStatement Date\u201d</div>';
     }
 
     var histHtml = '';

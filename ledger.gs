@@ -1065,8 +1065,9 @@ function ledgerGetTransactionsByCard(pm, limitStr) {
 // A card's statement balance is what it owed at the last statement CLOSE, not
 // today. It is NOT derivable from the due date: grace periods differ by issuer
 // and card, so guessing a close date would yield a confidently wrong number --
-// worse than showing nothing. Requires Card Trackers column I (closing day of
-// month, 1-31), entered by hand; blank column => null, reported honestly.
+// worse than showing nothing. Requires the Card Trackers column headed 'Statement
+// Date' (= closing day of month, 1-31; located by header, see CT_CLOSE_HEADER), entered
+// by hand; blank/invalid => null, reported honestly.
 //
 // Method: roll the CURRENT balance backwards over everything dated after the
 // close. Deriving from the displayed balance (rather than re-summing from the
