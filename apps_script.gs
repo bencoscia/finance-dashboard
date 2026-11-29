@@ -1773,6 +1773,7 @@ function _computeCardBalances() {
       lastPayment: meta.lastPaymentAmount || null,
       closeDay:        meta.closeDay != null ? meta.closeDay : null,
       statementDate:   st.closeDate || null,
+      dueDate:         st.dueDate || null,     // '' when col G can't be parsed
       statementBalance: st.statement != null ? st.statement : null,
       remainingStatement: st.remaining != null ? st.remaining : null,
       paidSinceClose:  st.paidSinceClose != null ? st.paidSinceClose : null,

@@ -418,21 +418,21 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .var-table td.vc{font-family:var(--mono);font-size:12px;text-align:right}
 
 /* ── ACCOUNT CARDS ── */
-.acct-cards-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,330px));justify-content:start;gap:12px;margin-bottom:14px}
-.acct-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--rl);padding:16px 18px;box-shadow:var(--shadow)}
+.acct-cards-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px;margin-bottom:14px}
+.acct-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--rl);padding:20px 22px;display:flex;flex-direction:column;box-shadow:var(--shadow)}
 .acct-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
-.acct-card-name{font-weight:600;font-size:14px;color:var(--text)}
+.acct-card-name{font-weight:600;font-size:16px;color:var(--text)}
 .acct-card-type{font-family:var(--mono);font-size:10px;padding:2px 7px;border-radius:4px;font-weight:500}
 .acct-card-type.checking{background:var(--blue-bg);color:var(--blue);border:1px solid var(--blue-bd)}
 .acct-card-type.credit{background:var(--terra-bg);color:var(--terra);border:1px solid var(--terra-bd)}
 .acct-card-type.savings{background:var(--green-bg);color:var(--green);border:1px solid var(--green-bd)}
 .acct-card-type.loan{background:var(--amber-bg);color:var(--amber);border:1px solid var(--amber-bd)}
 .acct-bal-row{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
-.acct-bal{font-family:var(--mono);font-size:22px;font-weight:500;letter-spacing:-.03em;line-height:1}
+.acct-bal{font-family:var(--mono);font-size:28px;font-weight:500;letter-spacing:-.03em;line-height:1}
 .acct-bal.negative{color:var(--terra)}
 .acct-bal.positive{color:var(--green)}
-.acct-bal-label{font-size:11px;color:var(--faint)}
-.acct-updated{font-size:11px;color:var(--faint);margin-bottom:10px}
+.acct-bal-label{font-size:13px;color:var(--faint)}
+.acct-updated{font-size:13px;color:var(--faint);margin-bottom:10px}
 .nw-warn{font-size:11px;line-height:1.45;color:var(--amber);background:var(--amber-bg);border:1px solid var(--amber-bd);border-radius:4px;padding:6px 8px;margin:4px 0 8px}
 /* ── Equity section (Net Worth tab) — protan-safe: glyphs, weight, dash, never hue alone ── */
 .eq-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
@@ -461,21 +461,21 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .pay-field textarea{width:100%;font-family:var(--mono);font-size:12px;padding:9px 12px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface2);color:var(--text);outline:none;resize:vertical}
 .pay-field textarea:focus{border-color:var(--blue-lt)}
 .pay-field input:disabled{opacity:.45;cursor:not-allowed}
-.acct-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,max-content));column-gap:24px;margin:2px 0 10px}
+.acct-kpis{display:grid;grid-template-columns:1fr 1fr;column-gap:20px;margin:4px 0 12px}
 .acct-kpis.one{grid-template-columns:1fr}
 .acct-kpi{display:flex;flex-direction:column;gap:3px;min-width:0}
-.acct-kpi-lbl{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
-.acct-kpi-val{font-family:var(--mono);font-size:22px;font-weight:500;letter-spacing:-.02em;line-height:1.1;color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
+.acct-kpi-lbl{font-family:var(--mono);font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.acct-kpi-val{font-family:var(--mono);font-size:28px;font-weight:500;letter-spacing:-.02em;line-height:1.1;color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
 .acct-kpi.primary .acct-kpi-val{font-weight:700}
 .acct-kpi-val.positive{color:var(--green)}
-.acct-kpi-sub{font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.acct-alert{font-size:12px;color:var(--amber);margin:6px 0 0}
+.acct-kpi-sub{font-size:13px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acct-alert{font-size:13px;color:var(--amber);margin:6px 0 0}
 .acct-alert.muted{color:var(--faint)}
-.acct-foot{font-size:12px;color:var(--faint);margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acct-foot{font-size:13px;color:var(--faint);margin-top:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .acct-stmt{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:6px 0 4px;margin-bottom:6px;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
 .acct-stmt-lbl{font-family:var(--mono);font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
 .acct-stmt-val{font-family:var(--mono);font-size:14px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
-.acct-util-bar{height:5px;background:var(--surface2);border-radius:3px;overflow:hidden;margin-bottom:6px}
+.acct-util-bar{height:6px;background:var(--surface2);border-radius:3px;overflow:hidden;margin-bottom:6px}
 .acct-util-fill{height:100%;border-radius:3px;transition:width .4s}
 .acct-util-fill.low{background:var(--green)}
 .acct-util-fill.mid{background:var(--amber)}
@@ -725,8 +725,9 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .acct-pay-btn:hover{background:var(--blue-bg);border-color:var(--blue-bd)}
 .acct-void-btn{font-family:var(--mono);font-size:11px;padding:4px 10px;background:transparent;border:1px solid var(--border2);border-radius:6px;color:var(--terra);cursor:pointer;margin-top:8px;margin-left:6px;transition:background .15s,color .15s}
 .acct-void-btn:hover{background:#fef2f2;border-color:var(--terra)}
-.acct-checking-btns{display:flex;justify-content:center;gap:6px;margin-top:8px;flex-wrap:wrap}
-.acct-btn-row{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;margin-top:8px}
+.acct-checking-btns{display:flex;gap:8px;margin-top:auto;padding-top:14px}
+.acct-btn-row{display:flex;align-items:stretch;gap:8px;margin-top:auto;padding-top:14px}
+.acct-btn-row>button,.acct-checking-btns>button{flex:1 1 0;margin:0!important;font-size:13px;padding:9px 8px;min-height:38px;border-radius:8px}
 .acct-btn-row>button,.acct-checking-btns>button{margin:0;white-space:nowrap}
 .acct-dep-btn{font-family:var(--mono);font-size:11px;padding:4px 10px;background:transparent;border:1px solid var(--green-bd);border-radius:6px;color:var(--green);cursor:pointer;transition:background .15s}
 .acct-dep-btn:hover{background:var(--green-bg)}
@@ -7488,6 +7489,17 @@ function loadAccounts(){
     var stD = (hasStmt && sheetCard.statementDate)
       ? new Date(sheetCard.statementDate+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'})
       : '';
+    // Sub-line under LEFT TO PAY: the due date (what you act on), not the close.
+    // Paid -> 'paid'; past due with money left -> 'was due <date>' + alert below.
+    var dueD = (sheetCard && sheetCard.dueDate)
+      ? new Date(sheetCard.dueDate+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}) : '';
+    var overdue = !!(hasRem && sheetCard.dueDate && sheetCard.remainingStatement > 0 && sheetCard.dueDate < localToday());
+    var remSub = !hasRem ? ''
+      : (sheetCard.remainingStatement === 0
+          ? (sheetCard.statementBalance > 0 ? 'paid' : 'nothing due')
+          : overdue ? 'was due '+esc(dueD)
+          : dueD ? 'due by '+esc(dueD)
+          : 'closed '+esc(stD));   // full statement + close date live in the tooltip
     var curVal = balance != null
       ? '<span class="acct-kpi-val '+(balance < 0 ? 'positive' : '')+'">'+fmt(balance,2)+'</span>'
       : '<span class="acct-kpi-val" style="color:var(--faint)">—</span>';
@@ -7500,9 +7512,8 @@ function loadAccounts(){
               ? '<div class="acct-kpi primary"><span class="acct-kpi-lbl">Left to pay</span>'+
                 '<span class="acct-kpi-val">'+fmt(sheetCard.remainingStatement,2)+'</span>'+
                 '<span class="acct-kpi-sub" title="Statement closed '+esc(stD)+': '+fmt(sheetCard.statementBalance,2)+
-                  (sheetCard.paidSinceClose ? '; paid/credited since: '+fmt(sheetCard.paidSinceClose,2) : '')+'">'+
-                  (sheetCard.remainingStatement === 0 && sheetCard.statementBalance > 0 ? 'paid · ' : '')+
-                  'of '+fmt(sheetCard.statementBalance,2)+(stD?' · '+esc(stD):'')+'</span></div>'
+                  (sheetCard.paidSinceClose ? '; paid/credited since: '+fmt(sheetCard.paidSinceClose,2) : '')+
+                  (dueD ? '; due '+esc(dueD) : '')+'">'+remSub+'</span></div>'
               : '<div class="acct-kpi primary"><span class="acct-kpi-lbl">Statement</span>'+
                 '<span class="acct-kpi-val">'+fmt(sheetCard.statementBalance,2)+'</span>'+
                 '<span class="acct-kpi-sub">'+(stD?'closed '+esc(stD):'&nbsp;')+'</span></div>')
@@ -7513,6 +7524,7 @@ function loadAccounts(){
 
     // Exceptions only.
     var alertHtml = '';
+    if(overdue) alertHtml += '<div class="acct-alert">\u26a0 Past due: '+fmt(sheetCard.remainingStatement,2)+' was due '+esc(dueD)+'</div>';
     if(hasStmt && sheetCard.statementNote)
       alertHtml += '<div class="acct-alert">⚠ '+esc(sheetCard.statementNote)+'</div>';
     if(sheetCard && sheetCard.closeDay == null && balance != null)

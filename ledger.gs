@@ -1195,6 +1195,28 @@ function _cardBalanceHistory(balances, events, seedMonthName, today) {
   return { points: pts, from: start, unplaced: unplaced };
 }
 
+// Due date of the statement that closed on closeStr: the first date AFTER the
+// close whose day-of-month is the card's due day (Card Trackers col G, e.g.
+// '12th' or 12), clamped for short months. Strict parse: anything else -> ''
+// (the tile then shows the close date instead of guessing).
+function _dueDay(v) {
+  if (typeof v === 'number') return (v >= 1 && v <= 31 && v % 1 === 0) ? v : null;
+  var m = /^\s*(\d{1,2})\s*(st|nd|rd|th)?\s*$/i.exec(String(v || ''));
+  var d = m ? +m[1] : null;
+  return (d && d >= 1 && d <= 31) ? d : null;
+}
+function _dueAfterClose(closeStr, dueDay) {
+  if (!closeStr || !dueDay) return '';
+  var c = new Date(closeStr + 'T12:00:00');
+  for (var add = 0; add <= 2; add++) {
+    var y = c.getFullYear(), m = c.getMonth() + add;
+    var last = new Date(y, m + 1, 0).getDate();
+    var d = _ldate(new Date(y, m, Math.min(dueDay, last)));
+    if (d > closeStr) return d;
+  }
+  return '';
+}
+
 function _cardStatementBalances(balances, ctMeta, pmToKey, events) {
   var out = {};
   var today = new Date();
@@ -1246,6 +1268,7 @@ function _cardStatementBalances(balances, ctMeta, pmToKey, events) {
     var paidSince = Math.round(-(credits[k] || 0) * 100) / 100;
     out[k] = {
       closeDate:  closeStr[k],
+      dueDate:    _dueAfterClose(closeStr[k], _dueDay(ctMeta[k] && ctMeta[k].due)),
       statement:  stmt,
       remaining:  Math.max(0, Math.round((stmt - paidSince) * 100) / 100),
       paidSinceClose: paidSince,
