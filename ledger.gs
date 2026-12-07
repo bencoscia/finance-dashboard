@@ -1124,6 +1124,12 @@ function _lastCloseDate(closeDay, today) {
 // undated rows ('' if none). Card Payments resolve undated rows to month start.
 // Used by _cardStatementBalances and _cardBalanceHistory so the statement
 // split and the history chart can never disagree about what hit a card.
+// Rows the ISSUER posts on the closing date itself (interest, fees). Matched on
+// the Txns description; everything else dated on the close is a purchase that
+// posts later (see _cardStatementBalances). Description-based, so a fee row
+// entered without one of these words is treated as a purchase.
+var CLOSE_DAY_ISSUER_RE = /\binterest\b|\bfees?\b|finance charge/i;
+
 function _cardDatedEvents(pmToKey) {
   var ev = [], i, rows;
   rows = readSheet(LEDGER_TXNS) || [[]];
@@ -1131,7 +1137,8 @@ function _cardDatedEvents(pmToKey) {
     var amt = _ln(rows[i][4]);
     if (amt === null) continue;
     var tk = pmToKey[String(rows[i][5] || '').trim()];
-    if (tk) ev.push({ key: tk, amt: amt, date: _ldate(rows[i][1]), mk: _lmonth(rows[i][2]) });
+    if (tk) ev.push({ key: tk, amt: amt, date: _ldate(rows[i][1]), mk: _lmonth(rows[i][2]),
+                      issuer: CLOSE_DAY_ISSUER_RE.test(String(rows[i][3] || '')) });
   }
   rows = readSheet(LEDGER_FIXED) || [[]];
   for (i = 1; i < rows.length; i++) {
@@ -1239,7 +1246,14 @@ function _cardStatementBalances(balances, ctMeta, pmToKey, events) {
   // provably post-close. Only a month straddling the close is truly
   // unplaceable and counts toward the warning. (Was: every undated row in all
   // history warned -- e.g. Sep 2025 iCloud rows vs a Nov 2026 close.)
-  function bump(key, amt, dateStr, monthKey, isPayment) {
+  // Close-day rule: issuers put a row on a statement by its POSTED date, and a
+  // purchase made on the closing day posts after it (Prime: ordered Nov 15,
+  // posted Nov 17; Citi: Dec 2 charge on the Dec 2 close landed on the next
+  // statement). So a purchase dated ON the close counts toward the next cycle.
+  // Payments (Card Payments rows) and issuer rows (interest/fees) dated on the
+  // close stay in it. A purchase made a day or two BEFORE the close can still
+  // post after it; that case still needs the row re-dated to the posted date.
+  function bump(key, amt, dateStr, monthKey, isPayment, isIssuer) {
     if (!key || closeStr[key] === undefined) return;
     if (!dateStr && monthKey) {
       var mStart = monthKey + '-01';
@@ -1248,14 +1262,16 @@ function _cardStatementBalances(balances, ctMeta, pmToKey, events) {
       if (mStart > closeStr[key]) dateStr = mStart;      // wholly post-close
     }
     if (!dateStr) { undated[key] = (undated[key] || 0) + 1; return; }
-    if (dateStr > closeStr[key] && dateStr <= todayStr) {
+    var after = dateStr > closeStr[key] ||
+                (dateStr === closeStr[key] && !isPayment && !isIssuer);
+    if (after && dateStr <= todayStr) {
       post[key] = (post[key] || 0) + amt;
       if (isPayment) credits[key] = (credits[key] || 0) + amt;  // Card Payments rows only
     }
   }
 
   (events || _cardDatedEvents(pmToKey)).forEach(function (e) {
-    bump(e.key, e.amt, e.date, e.mk, !!e.payment);
+    bump(e.key, e.amt, e.date, e.mk, !!e.payment, !!e.issuer);
   });
 
   for (k in closeStr) {
