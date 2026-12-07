@@ -2876,10 +2876,19 @@ function showQuickAdd(e){
   $('qa-modal-backdrop').style.display='flex';
   qaFocusFirst();   // synchronous: still inside the tap, so iOS raises the keyboard
 }
-function hideQuickAdd(){ var b=$('qa-modal-backdrop'); if(b) b.style.display='none'; qaHsaPhotoReset(); }
+// Closing Quick Add is the ONE place the drawer comes back (Save, Cancel, Esc,
+// backdrop). Save + another keeps the modal open, so the drawer stays closed
+// until the last entry; the outbox follow-up only refreshes a drawer that is
+// already open, never reopens one.
+function hideQuickAdd(){
+  var b=$('qa-modal-backdrop'); if(b) b.style.display='none'; qaHsaPhotoReset();
+  var r=_qaDrawerReturn; _qaDrawerReturn=null;
+  if(r && r.pm) openCardDrawer(r.pm, r.title);
+}
 async function submitQuickAddSplit(){
   // Same save as submitQuickAdd's txn branch, then jump into the split modal.
   if(qaType!=='txn') return;
+  _qaDrawerReturn = null;   // going on to the split modal, not back to the drawer
   var month = qaResolvedMonth();
   var res = await submitQuickAdd();            // closes at once; resolves when the outbox send lands
   var newId = res && res.id;
@@ -3466,8 +3475,6 @@ function qaBuildEntry(month, amt){
     label = (form.desc || 'Transaction');
     // Follow-up keys are minted now so a retry after a relaunch reuses them too.
     ctx.hsaKey = genIdemKey('hsaAdd'); ctx.tagKey = genIdemKey('tag');
-    ctx.drawer = _qaDrawerReturn ? { pm:_qaDrawerReturn.pm, title:_qaDrawerReturn.title } : null;
-    _qaDrawerReturn = null;
   } else if(t==='groceries' || t==='gas'){
     if(!form.pm) return { error:'Select a payment method.' };
     key = genIdemKey('var');
@@ -3560,9 +3567,8 @@ async function _outboxFollowups(entry, res, warn, info){
       catch(tagErr){ warn.push('tags failed to save: '+tagErr.message+' \u2014 add them from the transaction list'); tags = []; }
     }
     if(tags.length && _knownTagCounts) tags.forEach(function(t){ if(!_knownTagCounts[t]) _knownTagCounts[t]=1; });
-    var dr = $('card-drawer'), back = entry.ctx.drawer;
-    if(back && back.pm===f.pm) openCardDrawer(back.pm, back.title);
-    else if(typeof _drawerPm!=='undefined' && _drawerPm===f.pm && dr && dr.classList.contains('open'))
+    var dr = $('card-drawer');
+    if(typeof _drawerPm!=='undefined' && _drawerPm===f.pm && dr && dr.classList.contains('open'))
       openCardDrawer(_drawerPm, $('cdr-title').textContent);
     if(curMonthTxn===month) loadTxns(month,true);
   } else if(entry.type==='groceries' || entry.type==='gas' || entry.type==='fixed'){
