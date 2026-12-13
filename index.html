@@ -723,6 +723,7 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .more-backdrop[hidden],.more-sheet[hidden]{display:none}
 .more-item{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:0 14px;background:transparent;border:none;border-left:3px solid transparent;border-bottom:1px solid var(--border);font-family:var(--sans);font-size:15px;color:var(--text);text-align:left;cursor:pointer}
 .more-item:last-child{border-bottom:none}
+.more-item.more-act{border-top:2px solid var(--border2);color:var(--muted)}
 .more-item .mi-mark{display:inline-block;width:1em;font-weight:700}
 .more-item.active{font-weight:700;border-left-color:var(--green);background:var(--surface2)}
 .pay-modal-btns .btn-primary{flex:1}
@@ -1111,6 +1112,8 @@ tr:hover .racts,tr.editing .racts{opacity:1}
       <button class="more-item" type="button" data-action="moreGo" data-args="loans" data-short="Loans"><span class="mi-mark"></span>Student Loans</button>
       <button class="more-item" type="button" data-action="moreGo" data-args="mortgage" data-short="Mortgage"><span class="mi-mark"></span>Mortgage</button>
       <button class="more-item" type="button" data-action="moreGo" data-args="hsa" data-short="HSA"><span class="mi-mark"></span>HSA</button>
+      <!-- An action, not a tab: no data-args, so syncMoreBtn never marks it active. Phone twin of the header's '+ month' (hide-mobile). -->
+      <button class="more-item more-act" type="button" data-action="moreAddMonth"><span class="mi-mark"></span>+ Add month&hellip;</button>
     </div>
 
     <!-- TRANSACTIONS -->
@@ -1627,14 +1630,14 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 <div id="add-month-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:150;display:none;align-items:center;justify-content:center;padding:24px">
   <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--rl);padding:28px;max-width:400px;width:100%;box-shadow:0 8px 32px rgba(0,0,0,.2)">
     <div style="font-family:var(--mono);font-size:14px;font-weight:500;margin-bottom:6px">Add new month</div>
-    <div style="font-size:12px;color:var(--muted);margin-bottom:16px;line-height:1.5">Creates a new sheet by copying the Template. All formulas, fixed expenses, and structure are preserved.</div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:16px;line-height:1.5">Opens the month in the ledger: copies last month’s recurring expenses as unpaid rows. Quarterly bills (Config <code>quarterly_expenses</code>) are added only in their due months.</div>
     <div style="margin-bottom:12px">
       <div style="font-family:var(--mono);font-size:10px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Month name</div>
       <select id="new-month-select" style="width:100%;font-family:var(--mono);font-size:13px;padding:9px 10px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface2);color:var(--text);outline:none"></select>
     </div>
     <div style="font-size:11px;color:var(--faint);margin-bottom:16px" id="add-month-note"></div>
     <div style="display:flex;gap:8px">
-      <button class="btn-primary" id="add-month-btn"  style="flex:1">Create sheet</button>
+      <button class="btn-primary" id="add-month-btn"  style="flex:1">Open month</button>
       <button data-action="hideAddMonth" style="font-family:var(--sans);font-size:13px;padding:9px 16px;background:transparent;border:1px solid var(--border2);border-radius:var(--r);cursor:pointer;color:var(--muted)">Cancel</button>
     </div>
     <div style="font-size:12px;color:var(--terra);margin-top:8px;min-height:18px" id="add-month-err"></div>
@@ -1799,6 +1802,7 @@ function initEventListeners(){
     'toggleMoreSheet':    function(){ toggleMoreSheet(); },
     'closeMoreSheet':     function(){ closeMoreSheet(); },
     'moreGo':             function(e){ var el=e.target.closest('[data-action]'); moreGo(el.dataset.args); },
+    'moreAddMonth':       function(){ closeMoreSheet(); showAddMonth(); },
     'qaAddFromDrawer':    qaAddFromDrawer,
     'qaAddForPm':         function(e){ var el=e.target.closest('[data-action]'); qaOpenForPm(el.dataset.pm, null); },
     'sortTxns':           function(e){ var el=e.target.closest('[data-action]'); sortTxns(el.dataset.sort); },
@@ -9247,13 +9251,13 @@ async function doAddMonth(){
   if(isDemo){
     // Demo mode: just pretend it worked and add to local list
     if(allData && allData.months) allData.months.unshift(monthName);
-    showBanner('"' + monthName + '" would be created from Template (demo mode)', 'ok');
+    showBanner('"' + monthName + '" would be opened with last month\u2019s recurring expenses (demo mode)', 'ok');
     hideAddMonth();
     return;
   }
 
   var btn = $('add-month-btn');
-  btn.disabled = true; btn.textContent = 'Creating…';
+  btn.disabled = true; btn.textContent = 'Opening…';
   $('add-month-err').textContent = '';
 
   try {
@@ -9271,7 +9275,7 @@ async function doAddMonth(){
   } catch(e){
     $('add-month-err').textContent = e.message;
   } finally {
-    btn.disabled = false; btn.textContent = 'Create sheet';
+    btn.disabled = false; btn.textContent = 'Open month';
   }
 }
 

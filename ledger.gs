@@ -525,19 +525,29 @@ function ledgerSeedFixedMonth(p) {
       if (m < mk && m > srcMonth) srcMonth = m;
     }
     if (!srcMonth) return { error: 'No prior month found to seed from.' };
+    // Quarterly items (Config 'quarterly_expenses') are NEVER copied forward:
+    // ledgerEnsureQuarterly below adds them in their due months only. Copying
+    // them made Oct's Water seed Nov, then Nov's seed Dec (backlog #2/#3).
+    // Name match = trimmed exact, the same rule ledgerEnsureQuarterly uses.
+    var quarterly = {}, skipped = [];
+    (cfg().quarterlyExpenses || []).forEach(function (q) { quarterly[q.name] = true; });
     var newRows = [], nextId = _ledgerNextId(values);
     for (i = 1; i < values.length; i++) {
       if (_lmonth(values[i][1]) !== srcMonth) continue;
+      var nm = String(values[i][2] || '').trim();
+      if (quarterly[nm]) { skipped.push(nm); continue; }
       newRows.push([nextId, mk, String(values[i][2] || ''), String(values[i][3] || ''),
                     _ln(values[i][4]) || 0, false, '']);
       nextId++;
     }
-    var row = Math.max(sheet.getLastRow() + 1, 2);
-    sheet.getRange(row, 1, newRows.length, 7).setValues(newRows);
-    SpreadsheetApp.flush();
-    invalidateLedgerCache();
-    invalidateSheet(LEDGER_FIXED);
-    var result = { ok: true, month: mk, seededFrom: srcMonth, count: newRows.length };
+    if (newRows.length) { // getRange with 0 rows throws
+      var row = Math.max(sheet.getLastRow() + 1, 2);
+      sheet.getRange(row, 1, newRows.length, 7).setValues(newRows);
+      SpreadsheetApp.flush();
+      invalidateLedgerCache();
+      invalidateSheet(LEDGER_FIXED);
+    }
+    var result = { ok: true, month: mk, seededFrom: srcMonth, count: newRows.length, skippedQuarterly: skipped };
     // Best-effort: quarterly items (Water, etc.) don't exist in most prior
     // months to copy forward, so seeding alone can't carry them. Never let a
     // failure here mask the seed that already succeeded.
@@ -1631,6 +1641,12 @@ function testLedger() {
     ok(eq0.ok && eq0.added.length === 1 && eq0.noHistory.length === 0, 'later due month defaults from latest occurrence: ' + JSON.stringify(eq0));
     var eq3 = ledgerEnsureQuarterly({ month: '2026-07' });
     ok(eq3.ok && eq3.added.length === 0, 'quarterly ensure is idempotent -- no duplicate on a second call');
+    // Seed must NOT copy a quarterly item forward (backlog #3): July now holds
+    // Mortgage, Spotify, Water; August (not due) gets only the first two.
+    var sd2 = ledgerSeedFixedMonth({ month: '2026-08' });
+    ok(sd2.ok && sd2.count === 2 && sd2.skippedQuarterly.length === 1 && sd2.skippedQuarterly[0] === 'Water',
+       'seed skips quarterly items: ' + JSON.stringify(sd2));
+    ok(!getLedgerFixed('2026-08').fixed.some(function(f){return f.name==='Water';}), 'no Water in a non-due seeded month');
   } finally {
     LEDGER_FIXED = realF;
     invalidateSheet('_TestScratchLedger_');
