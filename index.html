@@ -437,6 +437,14 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .eq-calc{border-top:1px solid var(--border);padding-top:12px}
 .eq-calc-title{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:10px}
 .eq-calc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:0 12px}
+.pay-presets{display:flex;flex-direction:column;gap:6px;margin:0 0 14px}
+.pay-presets:empty{display:none}
+.pay-preset{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 12px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface2);cursor:pointer;font-size:14px}
+.pay-preset input{width:18px;height:18px;margin:0;flex:none;accent-color:var(--text)}
+.pay-preset .pp-txt{flex:1;min-width:0}
+.pay-preset .pp-sub{display:block;font-size:11px;color:var(--muted);margin-top:1px}
+.pay-preset .pp-amt{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pay-preset.on{border:2px solid var(--text);padding:5px 11px;background:var(--surface);font-weight:600}
 .eq-calc-out{max-width:520px;font-size:13px}
 .eq-calc-out td{padding:6px 10px;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
 .eq-modal{max-width:540px}
@@ -1506,8 +1514,11 @@ tr:hover .racts,tr.editing .racts{opacity:1}
   <div class="pay-modal">
     <h3 id="pay-modal-title">Make payment</h3>
     <div class="pay-modal-sub" id="pay-modal-sub">Current balance: —</div>
+    <!-- Presets (backlog #19): rendered by payPresetsRender; radios live OUTSIDE .pay-field,
+         whose mobile rule would stretch every control to 100% width. -->
+    <div class="pay-presets" id="pay-presets" role="radiogroup" aria-label="Payment amount"></div>
     <div class="pay-field">
-      <label>Amount ($)</label>
+      <label for="pay-amount">Amount ($)</label>
       <input type="number" id="pay-amount" step="0.01" min="0.01" placeholder="0.00">
     </div>
     <div class="pay-field">
@@ -1742,6 +1753,8 @@ function initEventListeners(){
   on('card-drawer-backdrop',closeCardDrawer);
   on('chk-modal-backdrop',  function(e){ if(e.target===this) hideChkModal(); });
   on('pay-modal-backdrop',  function(e){ if(e.target===this) hidePayModal(); });
+  if($('pay-presets')) $('pay-presets').onchange = payPresetChange;  // property closures (Invariant 2)
+  if($('pay-amount'))  $('pay-amount').oninput   = payAmountInput;
   on('split-modal-backdrop',function(e){ if(e.target===this) hideSplitModal(); });
   on('eq-add-backdrop',     function(e){ if(e.target===this) hideEqAdd(); });
   var perfPanel = $('perf-panel');   // Settings -> Timing: render only when opened
@@ -6981,8 +6994,8 @@ function showPayModal(sheetKey, displayName, currentBalance){
   $('pay-submit-btn').disabled       = false;
   $('pay-submit-btn').textContent    = 'Record payment';
 
-  // Default amount = full balance if positive
-  $('pay-amount').value = currentBalance > 0 ? currentBalance.toFixed(2) : '';
+  // Amount comes from the presets (statement / full / custom); see payPresetsRender.
+  var preset = payPresetsRender(sheetKey, currentBalance);
 
   // Default date = today
   $('pay-date').value = localToday();
@@ -6999,12 +7012,84 @@ function showPayModal(sheetKey, displayName, currentBalance){
 
   teleportModal('pay-modal-backdrop');
   $('pay-modal-backdrop').style.display = 'flex';
-  setTimeout(function(){ $('pay-amount').focus(); $('pay-amount').select(); }, 50);
+  // A preset already holds the amount: focus its radio, so the phone keyboard
+  // doesn't cover the choices. Custom -> straight into the amount field.
+  setTimeout(function(){
+    var r = preset !== 'custom' && document.querySelector('#pay-presets input:checked');
+    if(r) r.focus(); else { $('pay-amount').focus(); $('pay-amount').select(); }
+  }, 50);
 }
 
 function hidePayModal(){
   $('pay-modal-backdrop').style.display = 'none';
   payCardKey = '';
+  payPresetVals = {};
+}
+
+// -- Payment presets (backlog #19) --------------------------------
+// One source: allData.cardBalances.cards[key] -- the object applyFresh replaces
+// after every write -- read when the modal opens. 'stmt' is the REMAINING
+// statement (statement minus payments since the close), never statementBalance:
+// after a partial payment the raw statement would overpay. Hidden when the
+// remaining amount is null (no close day) or 0. If refunds since the close left
+// the current balance BELOW the remaining statement, paying the statement would
+// overpay into a credit, so the default falls to the full balance and the row
+// says why. Returns the preset chosen by default.
+var payPresetVals = {};   // preset -> amount in cents-rounded dollars
+function _payR2(v){ return Math.round(v*100)/100; }
+function payPresetsRender(sheetKey, currentBalance){
+  var c = (allData && allData.cardBalances && allData.cardBalances.cards && allData.cardBalances.cards[sheetKey]) || null;
+  var bal = _payR2(currentBalance || 0);
+  var rem = (c && typeof c.remainingStatement === 'number') ? _payR2(c.remainingStatement) : null;
+  var due = (c && c.dueDate) ? new Date(c.dueDate+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}) : '';
+  var rows = [], def = 'custom';
+  payPresetVals = {};
+  var remOver = rem != null && rem > 0 && bal > 0 && rem > bal + 0.005;
+  if(rem != null && rem > 0){
+    payPresetVals.stmt = rem;
+    var sub = remOver ? 'more than the current balance (refunds since the close)'
+            : (due ? 'due ' + due : 'remaining statement');
+    if(!remOver && Math.abs(rem - bal) < 0.005) sub += ' \u00b7 same as full balance';
+    rows.push(['stmt', 'Left on statement', sub, rem]);
+    if(!remOver) def = 'stmt';
+  }
+  if(bal > 0 && !(payPresetVals.stmt != null && Math.abs(payPresetVals.stmt - bal) < 0.005)){
+    payPresetVals.full = bal;
+    rows.push(['full', 'Full current balance', rem != null ? 'includes charges since the statement closed' : '', bal]);
+    if(def === 'custom') def = 'full';
+  }
+  rows.push(['custom', 'Custom amount', '', null]);
+  $('pay-presets').innerHTML = rows.map(function(r){
+    return '<label class="pay-preset" data-preset="'+r[0]+'">'+
+      '<input type="radio" name="pay-preset" value="'+r[0]+'">'+
+      '<span class="pp-txt">'+esc(r[1])+(r[2] ? '<span class="pp-sub">'+esc(r[2])+'</span>' : '')+'</span>'+
+      (r[3] != null ? '<span class="pp-amt">'+fmt(r[3],2)+'</span>' : '')+
+    '</label>';
+  }).join('');
+  paySetPreset(def, true);
+  return def;
+}
+// Marks the chosen row (radio + .on: bold + 2px border, never colour alone).
+// fill=true writes that preset's amount ('' for custom).
+function paySetPreset(name, fill){
+  document.querySelectorAll('#pay-presets .pay-preset').forEach(function(l){
+    var on = l.dataset.preset === name;
+    l.classList.toggle('on', on);
+    l.querySelector('input').checked = on;
+  });
+  if(fill) $('pay-amount').value = payPresetVals[name] != null ? payPresetVals[name].toFixed(2) : '';
+}
+function payPresetChange(e){
+  var t = e.target; if(!t || t.name !== 'pay-preset') return;
+  paySetPreset(t.value, true);
+  if(t.value === 'custom') $('pay-amount').focus();
+}
+// Typing (or a calculator Insert, which fires 'input') re-selects the preset
+// whose amount matches to the cent, else Custom. Never rewrites what was typed.
+function payAmountInput(){
+  var v = parseFloat($('pay-amount').value), hit = 'custom';
+  if(!isNaN(v)) Object.keys(payPresetVals).forEach(function(k){ if(Math.abs(payPresetVals[k] - v) < 0.005) hit = k; });
+  paySetPreset(hit, false);
 }
 
 
