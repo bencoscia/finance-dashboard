@@ -1165,7 +1165,7 @@ function addTransaction(p) {
 // Parsed result is cached 5 minutes (edits take effect within that).
 // Run setupConfigSheet() in migrate.gs once to create the sheet.
 var CONFIG_SHEET  = 'Config';
-var CFG_CACHE_KEY = 'cfg_v8'; // v8: rsuRefreshGrowth/rsuRefreshYears (RSU income projection). v7: checkingSeed/checkingSeedMonth (_ledgerCheckingSeed reads cfg). v6: added ledgerCutover (_ledgerCutoverOn reads cfg, not the sheet). v5: added sdgrVol/sdgrRiskFree/equityTaxRate/optionPteDays (equity section). v4: added hsaDeductible/hsaContribLimit/hsaDeductibleResetMonth (v3 hsaReceiptFolder, v2 hsaEstablished) -- bump on every shape change (lesson: stale-shape cache, see INDEX trap)
+var CFG_CACHE_KEY = 'cfg_v9'; // v9: daycareClosedDays (single closed days move a payment day earlier). v8: rsuRefreshGrowth/rsuRefreshYears (RSU income projection). v7: checkingSeed/checkingSeedMonth (_ledgerCheckingSeed reads cfg). v6: added ledgerCutover (_ledgerCutoverOn reads cfg, not the sheet). v5: added sdgrVol/sdgrRiskFree/equityTaxRate/optionPteDays (equity section). v4: added hsaDeductible/hsaContribLimit/hsaDeductibleResetMonth (v3 hsaReceiptFolder, v2 hsaEstablished) -- bump on every shape change (lesson: stale-shape cache, see INDEX trap)
 var _cfgMemo = null;
 
 function cfg() {
@@ -1205,6 +1205,7 @@ function _configDefaults() {
     daycareAmount:        DC_AMOUNT,
     daycareLastPaid:      DC_LAST_PAID,
     daycareClosedMondays: DC_CLOSED_MONDAYS,
+    daycareClosedDays:    DC_CLOSED_DAYS,
     daycareFsaAnnual:     DAYCARE_FSA_ANNUAL,
     projectionTarget:     1000000,
     seedMonth:            SEED_MONTH_CONFIG,
@@ -1277,6 +1278,7 @@ function _applyRawConfig(out, raw) {
   if ('daycare_amount' in raw)         out.daycareAmount        = _cfgNum(raw['daycare_amount'], out.daycareAmount);
   if ('daycare_last_paid' in raw)      out.daycareLastPaid      = _cfgDateStr(raw['daycare_last_paid'], out.daycareLastPaid);
   if ('daycare_closed_mondays' in raw) out.daycareClosedMondays = _parseClosedMondays(raw['daycare_closed_mondays'], out.daycareClosedMondays);
+  if ('daycare_closed_days' in raw)    out.daycareClosedDays    = _parseClosedMondays(raw['daycare_closed_days'], out.daycareClosedDays); // same YYYY-MM-DD list format
   if ('daycare_fsa_annual' in raw)     out.daycareFsaAnnual     = _cfgNum(raw['daycare_fsa_annual'], out.daycareFsaAnnual);
   if ('projection_target' in raw)      out.projectionTarget     = _cfgNum(raw['projection_target'], out.projectionTarget);
   if ('quarterly_expenses' in raw)     out.quarterlyExpenses    = _parseQuarterly(raw['quarterly_expenses'], out.quarterlyExpenses);
@@ -1328,6 +1330,7 @@ function getConfig() {
     daycareAmount:    c.daycareAmount,
     daycareLastPaid:  c.daycareLastPaid,
     daycareClosedMondays: c.daycareClosedMondays,
+    daycareClosedDays: c.daycareClosedDays || [],
     daycareFsaAnnual: c.daycareFsaAnnual,
     projectionTarget: c.projectionTarget,
     cards: CARD_DEFS.map(function(d) {
@@ -1366,7 +1369,8 @@ var CARD_DISPLAY_MAP = {
 // Daycare config -- update here when schedule changes, redeploy once
 var DC_AMOUNT          = 2380;
 var DC_LAST_PAID       = '2026-04-10';
-var DC_CLOSED_MONDAYS  = ['2026-06-29', '2026-12-21'];
+var DC_CLOSED_MONDAYS  = ['2026-06-29', '2026-12-28'];
+var DC_CLOSED_DAYS     = []; // single closed weekdays (holidays), YYYY-MM-DD
 
 
 // Flat table layout -- one row per card, no scanning for section starts.

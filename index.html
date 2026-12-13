@@ -495,6 +495,9 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .acct-log-btn:hover{background:var(--surface2);color:var(--text)}
 
 .dc-schedule-rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:6px}
+.dc-schedule-rows.in-tile{grid-template-columns:1fr;margin-top:12px}
+.dc-schedule-rows.in-tile .dc-pay-date{font-size:12px;white-space:nowrap}
+.dc-schedule-rows.in-tile .dc-pay-covers{font-size:11px}
 .dc-pay-row{display:flex;align-items:center;gap:8px;font-size:12px;padding:5px 8px;border-radius:6px;background:var(--surface2)}
 .dc-pay-row.past{opacity:.45}
 .dc-pay-row.next-up{background:var(--blue-bg);border:1px solid var(--blue-bd)}
@@ -1306,12 +1309,6 @@ tr:hover .racts,tr.editing .racts{opacity:1}
     <div id="tab-accounts" class="tab-panel active">
       <!-- Account cards grid -->
       <div class="acct-cards-grid" id="acct-cards-grid"></div>
-
-      <!-- Daycare payment schedule (toggled from the Daycare tile) -->
-      <div class="tw-card" id="acct-dc-sched" style="display:none;margin-top:14px">
-        <div class="tw-eyebrow">Daycare payment schedule</div>
-        <div class="dc-schedule-rows" id="dc-sched-rows"></div>
-      </div>
 
       <!-- Credit balance history chart -->
       <div class="chart-card" style="margin-top:14px">
@@ -2818,8 +2815,10 @@ function renderDaycareTile(el){
         '<div class="acct-kpi"><span class="acct-kpi-lbl">Covers</span>'+
         '<span class="acct-kpi-val" style="font-size:20px">4 wks</span>'+
         '<span class="acct-kpi-sub">from Mon '+nextPay.monday.toLocaleDateString('en-US',md)+'</span></div>';
+    if(nextPay.nominal)
+      alert+='<div class="acct-alert">\u25c7 Moved up from '+nextPay.nominal.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})+' (daycare closed)</div>';
     if(closedBefore.length)
-      alert='<div class="acct-alert muted">◇ Closed week of '+closedBefore[0].monday.toLocaleDateString('en-US',md)+' (no payment)</div>';
+      alert+='<div class="acct-alert muted">◇ Closed week of '+closedBefore[0].monday.toLocaleDateString('en-US',md)+' (no payment)</div>';
   } else {
     urg={ group:1, days:Infinity, cls:'', chip:'none scheduled' };
     kpi='<div class="acct-kpi"><span class="acct-kpi-lbl">Next payment</span><span class="acct-kpi-val" style="color:var(--faint)">—</span>'+
@@ -2830,9 +2829,9 @@ function renderDaycareTile(el){
     '<div class="acct-card-head"><span class="acct-card-name">Daycare</span>'+
     '<span class="acct-card-type urg-chip">'+esc(urg.chip)+'</span></div>'+
     '<div class="acct-kpis'+(nextPay?'':' one')+'">'+kpi+'</div>'+alert+
+    (DC_SCHEDULE_VISIBLE ? dcScheduleHtml(rows, nextIdx, today) : '')+
     '<div class="acct-btn-row"><button class="acct-pay-btn" data-action="toggleDcSchedule" aria-expanded="'+DC_SCHEDULE_VISIBLE+'">'+
     (DC_SCHEDULE_VISIBLE?'Hide schedule ▲':'Schedule ▼')+'</button></div>';
-  renderDcSchedule(rows, nextIdx, today);
   return urg;
 }
 
@@ -7106,7 +7105,14 @@ function daycareSchedule(){
       monday = new Date(monday.getTime() + 7*DAYS);
     }
     friday = new Date(monday.getTime() - 3*DAYS);
-    rows.push({ friday: friday, monday: monday, skipped: false });
+    // Pay day: the Friday before the covered Monday, or -- if daycare is closed
+    // that day (closed week or holiday) -- the last open weekday before it.
+    // e.g. Fri Jan 1 sits in the closed week of Dec 28 and Fri Dec 25 is a
+    // holiday, so that payment is due Thu Dec 24. r.friday is the PAY DAY.
+    var pay = new Date(friday.getTime()), guard = 0;
+    while(_dcClosedOn(pay, closedSet) && guard++ < 21) pay = new Date(pay.getTime() - DAYS);
+    rows.push({ friday: pay, monday: monday, skipped: false,
+                nominal: pay.getTime() !== friday.getTime() ? friday : null });
 
     // Walk forward until 4 open weeks are covered, surfacing any closed
     // weeks that fall inside this payment's window
@@ -7122,36 +7128,52 @@ function daycareSchedule(){
     friday = new Date(m.getTime() + 4*DAYS); // Friday before the next uncovered Monday
     if(friday.getFullYear() > 2027) break;
   }
+  // A pay day moved early can land before a closed week that was pushed first
+  // (Thu Dec 24 vs closed wk of Dec 28): keep the list in date order.
+  rows.sort(function(a, b){ return a.friday - b.friday; });
   return rows;
 }
 
 function dcDay(d){ var x=new Date(d); x.setHours(0,0,0,0); return x; }
+// Daycare closed on day d: weekend, a day inside a closed week (its Monday is in
+// closedSet), or a single closed day (Config daycare_closed_days).
+function _dcClosedOn(d, closedSet){
+  var dow = d.getDay();
+  if(dow === 0 || dow === 6) return true;
+  var mon = new Date(d.getTime() - ((dow + 6) % 7) * 86400000);
+  if(closedSet[localDateStr(mon)]) return true;
+  return DC_CLOSED_DAYS.indexOf(localDateStr(d)) >= 0;
+}
 
 // Full schedule panel under the Accounts tiles (toggled from the Daycare tile).
 // Rows from 2 before the next payment onward. State is carried by text
 // ("next" badge, "closed week" label) and opacity for past rows -- not hue.
-function renderDcSchedule(rows, nextIdx, today){
-  var panel=$('acct-dc-sched'), el=$('dc-sched-rows'); if(!panel||!el) return;
-  panel.style.display=DC_SCHEDULE_VISIBLE?'block':'none';
-  var h='', start=nextIdx<0?rows.length:Math.max(0, nextIdx-2);
+// Schedule list shown INSIDE the Daycare tile when expanded (it used to be a
+// panel under the whole grid, out of sight on most screens). From 1 row before
+// the next payment, 6 rows. State is carried by text ("next", "closed week",
+// "moved from Fri ..."), and past rows by opacity -- not hue.
+function dcScheduleHtml(rows, nextIdx, today){
+  var h='', start=nextIdx<0?rows.length:Math.max(0, nextIdx-1), shown=0;
   rows.forEach(function(s, i){
-    if(i<start) return;
+    if(i<start || shown>=6) return; shown++;
     var isPast=dcDay(s.friday)<today && !s.skipped;
     var isNext=i===nextIdx;
-    var fStr=s.friday.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+    var fStr=s.friday.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
     var mStr=s.monday.toLocaleDateString('en-US',{month:'short',day:'numeric'});
     var cls=s.skipped?'skipped':(isPast?'past':(isNext?'next-up':''));
     var label=s.skipped
-      ? '<span class="dc-pay-date">'+fStr+'</span><span class="dc-pay-covers">closed week — no payment</span>'
-      : '<span class="dc-pay-date">'+fStr+'</span><span class="dc-pay-covers">covers Mon '+mStr+'</span>'+(isNext?'<span class="dc-pay-badge">next</span>':'');
+      ? '<span class="dc-pay-date">wk of '+mStr+'</span><span class="dc-pay-covers">closed — no payment</span>'
+      : '<span class="dc-pay-date">'+fStr+'</span><span class="dc-pay-covers">covers Mon '+mStr+
+        (s.nominal ? ' · moved from '+s.nominal.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}) : '')+'</span>'+
+        (isNext?'<span class="dc-pay-badge">next</span>':'');
     h+='<div class="dc-pay-row '+cls+'"><div class="dc-pay-dot"></div>'+label+'</div>';
   });
-  el.innerHTML=h||'<div class="tw-stat-sub">No upcoming payments.</div>';
+  return '<div class="dc-schedule-rows in-tile">'+(h||'<div class="tw-stat-sub">No upcoming payments.</div>')+'</div>';
 }
 
 function toggleDcSchedule(){
   DC_SCHEDULE_VISIBLE = !DC_SCHEDULE_VISIBLE;
-  renderDaycareTile($('acct-dc-tile')); // re-renders tile button + panel together
+  renderDaycareTile($('acct-dc-tile')); // re-renders the tile with or without its schedule list
 }
 
 // ── ACCOUNTS TAB ─────────────────────────────────────────────
@@ -7174,7 +7196,8 @@ var PM_OPTIONS = ['', 'AMEX', 'Costco', 'Wells Fargo', 'Prime', 'United', "Lowe'
 // Daycare config — overwritten by allData.config on load
 var DC_AMOUNT         = 2380;
 var DC_LAST_PAID      = '2026-04-10';
-var DC_CLOSED_MONDAYS = ['2026-06-29','2026-12-21'];
+var DC_CLOSED_MONDAYS = ['2026-06-29','2026-12-28'];
+var DC_CLOSED_DAYS    = [];   // single closed weekdays (holidays), YYYY-MM-DD
 var QUARTERLY_EXPENSES = [{name:'Water', months:[1,4,7,10]}];
 var PROJECTION_TARGET  = 1000000;
 
@@ -7200,6 +7223,7 @@ function applyConfig(cfg) {
   if (cfg.daycareAmount != null) DC_AMOUNT = cfg.daycareAmount;
   if (cfg.daycareLastPaid)       DC_LAST_PAID = cfg.daycareLastPaid;
   if (cfg.daycareClosedMondays && cfg.daycareClosedMondays.length) DC_CLOSED_MONDAYS = cfg.daycareClosedMondays;
+  if (Array.isArray(cfg.daycareClosedDays)) DC_CLOSED_DAYS = cfg.daycareClosedDays;
   if (cfg.projectionTarget)      PROJECTION_TARGET = cfg.projectionTarget;
 }
 
