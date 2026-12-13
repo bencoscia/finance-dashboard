@@ -28,7 +28,7 @@ function readSheet(nameOrSheet) {
 }
 
 // Invalidate a single sheet after a write so subsequent reads in the same
-// request see fresh data (important for multi-step operations like addMonth).
+// request see fresh data (important for multi-step operations).
 function invalidateSheet(name) {
   delete _sheetCache[name];
 }
@@ -157,7 +157,6 @@ function dispatch(payload) {
     else if (action === 'updateFixedName')    { var r = updateFixedName(payload);    if (payload.month) invalidateMonthCache(payload.month); return r; }
     else if (action === 'updateLoanBalance')  return _withIdem(payload, function(){ return updateLoanBalance(payload); }); // invalidates Loans + net worth internally
     else if (action === 'logCreditSnapshot')  return _withIdem(payload, function(){ return logCreditSnapshot(payload); });
-    else if (action === 'addMonth')           return addMonth(payload); // naturally idempotent: errors if sheet exists
     else if (action === 'makeCardPayment')    { var r = _withIdem(payload, function(){ return makeCardPayment(payload); });    invalidateCardBalanceCache(); return r; }
     else if (action === 'voidLastPayment')    { var r = _withIdem(payload, function(){ return voidLastPayment(payload); });    invalidateCardBalanceCache(); return r; }
     else if (action === 'setSeedBalance')     { var r = setSeedBalance(payload);     invalidateCardBalanceCache(); return r; }
@@ -245,7 +244,6 @@ function doPost(e) {
     else if (p.action === 'updateFixedName')    data = updateFixedName(p);
     else if (p.action === 'updateLoanBalance')  data = _withIdem(p, function(){ return updateLoanBalance(p); });
     else if (p.action === 'logCreditSnapshot')  data = _withIdem(p, function(){ return logCreditSnapshot(p); });
-    else if (p.action === 'addMonth')           data = addMonth(p); // naturally idempotent: errors if sheet exists
     else if (p.action === 'makeCardPayment')    data = _withIdem(p, function(){ return makeCardPayment(p); });
     else if (p.action === 'voidLastPayment')    data = _withIdem(p, function(){ return voidLastPayment(p); });
     else if (p.action === 'setSeedBalance')     data = setSeedBalance(p);
@@ -1163,7 +1161,7 @@ function addTransaction(p) {
 // they can change without redeploying. The hardcoded vars elsewhere in
 // this file remain as DEFAULTS when the sheet or a key is missing.
 // Parsed result is cached 5 minutes (edits take effect within that).
-// Run setupConfigSheet() in migrate.gs once to create the sheet.
+// The sheet is created by hand (key | value | notes header row).
 var CONFIG_SHEET  = 'Config';
 var CFG_CACHE_KEY = 'cfg_v9'; // v9: daycareClosedDays (single closed days move a payment day earlier). v8: rsuRefreshGrowth/rsuRefreshYears (RSU income projection). v7: checkingSeed/checkingSeedMonth (_ledgerCheckingSeed reads cfg). v6: added ledgerCutover (_ledgerCutoverOn reads cfg, not the sheet). v5: added sdgrVol/sdgrRiskFree/equityTaxRate/optionPteDays (equity section). v4: added hsaDeductible/hsaContribLimit/hsaDeductibleResetMonth (v3 hsaReceiptFolder, v2 hsaEstablished) -- bump on every shape change (lesson: stale-shape cache, see INDEX trap)
 var _cfgMemo = null;
@@ -1394,8 +1392,9 @@ var CT_COL_DUE     = 7;  // G: payment due date
 var CT_COL_SEED    = 8;  // H: seed balance at start of tracking period
 // Statement closing DAY of month (1-31) = the issuer's 'statement date', entered
 // by hand. Located by HEADER (row 1 cell exactly 'Statement Date', case-
-// insensitive; currently col J), never by position: a positional read of col I
-// ('Statement Balance') parsed a $12.40 balance as close day 12. No header => null.
+// insensitive; currently col I), never by position: a positional read of the
+// old 'Statement Balance' column (removed 2026-12) parsed a $12.40 balance as
+// close day 12. No header => null.
 // Values must be the CLOSING day, not the due day (col G) -- they differ by ~3 wks.
 var CT_CLOSE_HEADER = /^\s*statement\s*date\s*$/i;
 
@@ -1508,7 +1507,7 @@ function _computeCardBalances() {
         // Statement closing day of month. NOT derivable from the due date --
         // grace periods vary by issuer (and by card within an issuer), so a
         // guessed close date would produce a confidently wrong statement
-        // balance. Blank column I => statement balance reported as null.
+        // balance. Blank 'Statement Date' cell => statement balance reported as null.
         // Strict: a whole number 1-31 only. parseInt would accept 12.4 or
         // '12th'; a Date-formatted cell (1/12/1900) is rejected, not coerced.
         closeDay:          closeCol < 0 ? null : (function(v){
@@ -2131,148 +2130,9 @@ function makeCheckingEntry(p) {
   return { ok: true, month: p.month, description: desc, amount: amount, row: insertRow };
 }
 
-function addMonth(p) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var monthName = (p.monthName || '').trim();
-  if (!monthName) return { error: 'monthName is required' };
-
-  var valid = /^(January|February|March|April|May|June|July|August|September|October|November|December) \d{4}$/.test(monthName);
-  if (!valid) return { error: 'Invalid format. Use e.g. "May 2026"' };
-
-  if (ss.getSheetByName(monthName)) return { error: 'Sheet "' + monthName + '" already exists' };
-
-  var template = ss.getSheetByName('Template');
-  if (!template) return { error: 'Template sheet not found' };
-
-  // Find insert position: right after Card Trackers (or Card Payments, or Template -- whichever is last)
-  var allSheets   = ss.getSheets();
-  var templateIdx = -1, insertAfterIdx = -1;
-  for (var i = 0; i < allSheets.length; i++) {
-    var n = allSheets[i].getName();
-    if (n === 'Template')     templateIdx    = i;
-    if (n === CARD_TRACKERS_SHEET || n === CARD_PAYMENTS_SHEET || n === 'Template') {
-      if (i > insertAfterIdx) insertAfterIdx = i;
-    }
-  }
-  if (insertAfterIdx < 0) insertAfterIdx = templateIdx; // fallback
-
-  // Previous month = most recent existing month sheet (for history carryover)
-  var monthNames = getMonthlySheetNames();
-  var prevName   = monthNames.length > 0 ? monthNames[0] : null;
-  var prevSheet  = prevName ? ss.getSheetByName(prevName) : null;
-
-  // Step 1: Fill template yellow cells with previous month's totals
-  if (prevSheet && prevName) {
-    fillTemplateYellowCells(template, prevSheet, prevName, monthName);
-  }
-
-  // Step 2: Copy the now-filled template to the new month sheet
-  var newSheet = template.copyTo(ss);
-  newSheet.setName(monthName);
-  ss.setActiveSheet(newSheet);
-  ss.moveActiveSheet(insertAfterIdx + 2); // 1-based: puts it right after Card Trackers
-
-  // Step 3: Remove all yellow fills from the new month sheet
-  clearYellowFills(newSheet);
-
-  // Step 3b: Write checking balance formula with this month's name hardcoded.
-  // Scans for the 'Current Checking Account Balance' label in col B to find
-  // the right row -- resilient to row shifts between months.
-  var values = newSheet.getDataRange().getValues();
-  for (var i = 0; i < values.length; i++) {
-    if (String(values[i][1]||'').trim() === 'Current Checking Account Balance') {
-      var checkingRow = i + 1; // 1-based
-      // Formula: income - fixed paid + card payments this month from Card Payments tab
-      // SUM(C105:C109) range is approximate -- use dynamic MATCH to find income rows
-      // For now use the same structure as the previous month's formula
-      var prevFormula = prevSheet
-        ? prevSheet.getRange(checkingRow, 3).getFormula()
-        : '';
-      // Replace the hardcoded month name in the SUMIF with this month's name
-      if (prevFormula && prevFormula.indexOf('Card Payments') >= 0) {
-        // Swap out old month name string in the formula
-        var newFormula = prevFormula.replace(
-          /"[A-Za-z]+ \d{4}"/,
-          '"' + monthName + '"'
-        );
-        newSheet.getRange(checkingRow, 3).setFormula(newFormula);
-      } else {
-        // First time -- write the full formula fresh
-        // Detect income rows: find row with label 'Income' and sum the 4 rows after it
-        var incomeStart = -1;
-        for (var j = 0; j < values.length; j++) {
-          if (String(values[j][1]||'').trim() === 'Income') { incomeStart = j + 2; break; }
-        }
-        // Detect fixed section: SUMIF(D70:D83,TRUE,C70:C83) -- use same range as template
-        // Build formula: income block + card payments - fixed paid
-        if (incomeStart > 0) {
-          var incomeEnd = incomeStart + 4;
-          var formula =
-            '=SUM(C' + incomeStart + ':C' + incomeEnd + ')' +
-            '-SUMIF(D70:D83,TRUE,C70:C83)' +
-            '+SUMIF(\'Card Payments\'!D:D,"' + monthName + '",\'Card Payments\'!C:C)';
-          newSheet.getRange(checkingRow, 3).setFormula(formula);
-        }
-      }
-      break;
-    }
-  }
-
-  // Step 4: Re-initialize the template for next month
-  // (re-add new empty yellow rows at top of each history section, remove yellow from row below)
-  reinitTemplateForNextMonth(template, monthName);
-
-  return { ok: true, monthName: monthName };
-}
-
-// Helper: short label "April 2026" -> "April '26"
-function shortLabel(name) {
-  var p = name.split(' ');
-  return p[0] + " '" + p[1].slice(2);
-}
-
-// Helper: find row number by searching col B for exact label text
-function findRowByLabel(values, label) {
-  for (var i = 0; i < values.length; i++) {
-    if (String(values[i][1] || '').trim() === label) return i + 1;
-  }
-  return -1;
-}
-
-// Helper: find row where col M (col 13, idx 12) = 'Total' (grocery gas tracker)
-function findColMTotal(values, startSearch) {
-  for (var i = (startSearch || 0); i < values.length; i++) {
-    if (String(values[i][12] || '').trim() === 'Total') return i + 1;
-  }
-  return -1;
-}
-function findColMTotalForGas(values) {
-  // Gas tracker has a separate 'Total' in col M -- it's the SECOND one
-  var count = 0;
-  for (var i = 0; i < values.length; i++) {
-    if (String(values[i][12] || '').trim() === 'Total') {
-      count++;
-      if (count === 2) return i + 1;
-    }
-  }
-  return -1;
-}
-
-// Helper: find label in col Q (idx 16)
-function findRowByQLabel(values, label) {
-  for (var i = 0; i < values.length; i++) {
-    if (String(values[i][16] || '').trim() === label) return i + 1;
-  }
-  return -1;
-}
-
-// Helper: find label in col U (idx 20)
-function findRowByULabel(values, label) {
-  for (var i = 0; i < values.length; i++) {
-    if (String(values[i][20] || '').trim() === label) return i + 1;
-  }
-  return -1;
-}
+// addMonth (legacy 'copy Template into a new <Month YYYY> sheet') and its month-sheet
+// helpers (shortLabel, findRowBy*, findColMTotal*) were removed 2026-12 together with
+// migrate.gs/debug.gs. The '+ month' button uses ledgerSeedFixedMonth (ledger.gs).
 
 // -- GET: card totals from transaction history -----------------
 // Sums all transaction costs by payment method across every month sheet.

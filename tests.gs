@@ -506,28 +506,6 @@ function testRowIndexConsistency() {
     'First row rowIndex unchanged after insert+delete cycle');
 }
 
-// -- addMonth tests ---------------------------------------------
-
-function testAddMonthValidation() {
-  section('addMonth -- validation');
-
-  var r1 = addMonth({});
-  assert(r1.error && r1.error.indexOf('required') >= 0, 'Missing monthName returns error');
-
-  var r2 = addMonth({ monthName: 'Jun 2026' });
-  assert(r2.error && r2.error.indexOf('Invalid') >= 0, 'Short month name rejected');
-
-  var r3 = addMonth({ monthName: 'June2026' });
-  assert(r3.error && r3.error.indexOf('Invalid') >= 0, 'Missing space rejected');
-
-  var r4 = addMonth({ monthName: 'december 2099' });
-  assert(r4.error && r4.error.indexOf('Invalid') >= 0, 'Lowercase month rejected');
-
-  var existing = getMonthlySheetNames()[0];
-  var r5 = addMonth({ monthName: existing });
-  assert(r5.error && r5.error.indexOf('already exists') >= 0, 'Existing sheet rejected: ' + existing);
-}
-
 function testMonthCacheTiers() {
   section('Month cache tiers');
 
@@ -651,39 +629,6 @@ function testIdempotency() {
 
   // Cleanup
   try { CacheService.getScriptCache().remove(key); CacheService.getScriptCache().remove(key3); } catch(e) {}
-}
-
-function testHelperFunctions() {
-  section('addMonth helpers');
-
-  assertEqual(shortLabel('January 2025'), "January '25", 'shortLabel January 2025');
-  assertEqual(shortLabel('December 2026'), "December '26", 'shortLabel December 2026');
-  assertEqual(shortLabel('May 2026'), "May '26", 'shortLabel May 2026');
-
-  var fakeVals = [
-    ['', 'Header', ''],
-    ['', 'Foo', ''],
-    ['', 'Activity 2', ''],
-    ['', 'Bar', ''],
-  ];
-  assertEqual(findRowByLabel(fakeVals, 'Activity 2'), 3, 'findRowByLabel finds correct row');
-  assertEqual(findRowByLabel(fakeVals, 'Missing'), -1, 'findRowByLabel returns -1 when not found');
-
-  var fakeVals2 = [];
-  for (var i = 0; i < 6; i++) fakeVals2.push(new Array(22).fill(''));
-  fakeVals2[2][20] = 'Discretionary Expenditures';
-  fakeVals2[4][20] = 'Total Expenses';
-  assertEqual(findRowByULabel(fakeVals2, 'Discretionary Expenditures'), 3, 'findRowByULabel finds col U label');
-  assertEqual(findRowByULabel(fakeVals2, 'Total Expenses'), 5, 'findRowByULabel finds second label');
-  assertEqual(findRowByULabel(fakeVals2, 'Missing'), -1, 'findRowByULabel returns -1 when not found');
-
-  var rx = /^(January|February|March|April|May|June|July|August|September|October|November|December) \d{4}$/;
-  ['January 2025','December 2024','June 2026'].forEach(function(m) {
-    assert(rx.test(m), 'Valid month format: ' + m);
-  });
-  ['Jun 2025','January2025','january 2025','June 26',''].forEach(function(m) {
-    assert(!rx.test(m), 'Invalid month format rejected: ' + m);
-  });
 }
 
 // -- Main runner ------------------------------------------------
@@ -1262,9 +1207,6 @@ function _runTestSuite(includeSlow) {
       step('testRowIndexConsistency', testRowIndexConsistency);
     }
 
-    // addMonth validation and helper tests (no sheet creation -- fast)
-    step('testAddMonthValidation', testAddMonthValidation);
-    step('testHelperFunctions', testHelperFunctions);
     step('testIdempotency', testIdempotency);
     step('testConfigParsing', testConfigParsing);
     step('testHsa', testHsa);
