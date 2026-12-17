@@ -253,6 +253,11 @@ button,.tab-btn{-webkit-user-select:none;user-select:none}
 .cr-stat .s{font-size:11px;color:var(--muted)}
 .sw.dash{background:transparent!important;border:1.5px dashed var(--terra);border-radius:1px}
 .chart-wrap{position:relative;width:100%}
+.acct-pair{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:14px;margin-top:14px;align-items:stretch}
+.acct-pair > .chart-card{display:flex;flex-direction:column}
+.acct-pair > .chart-card > .chart-wrap{flex:1 1 auto;min-height:220px}
+.acct-pair > #fcf-card > .fcf-card{height:100%;margin-bottom:0}
+@media (max-width:1100px){ .acct-pair{grid-auto-flow:row} }
 
 /* ── TWO COL ── */
 .two-col{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
@@ -1334,8 +1339,12 @@ tr:hover .racts,tr.editing .racts{opacity:1}
       <!-- Account cards grid -->
       <div class="acct-cards-grid" id="acct-cards-grid"></div>
 
+      <!-- Credit history + FCF side by side (2026-12). Grid AUTO-COLUMNS, so when
+           renderCreditChart hides the chart (display:none, no history) the FCF
+           card takes the full width instead of leaving an empty half. -->
+      <div class="acct-pair">
       <!-- Credit balance history chart -->
-      <div class="chart-card" style="margin-top:14px">
+      <div class="chart-card">
         <div class="chart-head">
           <span class="chart-title">Total credit balance history</span>
           <div class="legend">
@@ -1345,11 +1354,12 @@ tr:hover .racts,tr.editing .racts{opacity:1}
           </div>
         </div>
         <div class="cr-stats" id="credit-stats"></div>
-        <div class="chart-wrap" style="height:220px"><canvas id="c-credit"></canvas></div>
+        <div class="chart-wrap"><canvas id="c-credit"></canvas></div>
       </div>
 
       <!-- FCF estimate -->
-      <div id="fcf-card" style="margin-top:14px"></div>
+      <div id="fcf-card"></div>
+      </div>
     </div>
 
     <!-- HSA -->
@@ -7862,9 +7872,11 @@ function renderCreditChart(points){
       stat('52-week high', fmt(hi.balance,0), d(hi.date).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}));
   }
 
-  // Phones: last 52 weeks only (same rule as chartMonths for the Budget charts);
-  // the average is computed on the FULL series first so its start isn't truncated.
-  var narrow = !!(window.matchMedia && window.matchMedia('(max-width:768px)').matches);
+  // Narrow CHART (< 760px: phones, and the half-width slot beside the FCF card on
+  // desktop): last 52 weeks only -- two years of weekly points is too dense there.
+  // Keyed to the chart's own width, not the viewport. The average is computed on
+  // the FULL series first so its start isn't truncated.
+  var narrow = ($('c-credit').parentElement.clientWidth || window.innerWidth) < 760;
   if(narrow && labels.length > 52){
     var cut = labels.length - 52;
     labels = labels.slice(cut); balances = balances.slice(cut); avg = avg.slice(cut); last = labels.length - 1;
