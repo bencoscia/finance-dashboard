@@ -244,6 +244,13 @@ button,.tab-btn{-webkit-user-select:none;user-select:none}
 @media (max-width:600px){ .vt-row{grid-template-columns:74px 1fr 118px} }
 .legend span{display:flex;align-items:center;gap:5px}
 .sw{width:8px;height:8px;border-radius:2px;flex-shrink:0}
+.lg-ln{display:inline-block;width:18px;height:0;border-top:2px solid var(--c2);vertical-align:middle;margin-right:6px}
+.lg-ln.dash{border-top:2px dashed var(--text)}
+.cr-stats{display:flex;flex-wrap:wrap;gap:6px 28px;margin:-4px 0 12px}
+.cr-stat{display:flex;flex-direction:column;gap:2px}
+.cr-stat .k{font-family:var(--mono);font-size:10px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em}
+.cr-stat .v{font-family:var(--mono);font-size:18px;font-weight:500;color:var(--text);font-variant-numeric:tabular-nums}
+.cr-stat .s{font-size:11px;color:var(--muted)}
 .sw.dash{background:transparent!important;border:1.5px dashed var(--terra);border-radius:1px}
 .chart-wrap{position:relative;width:100%}
 
@@ -647,22 +654,28 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .var-save-btn:disabled{opacity:.4;cursor:not-allowed}
 .var-cancel-btn{font-family:var(--mono);font-size:11px;padding:6px 10px;background:transparent;border:1px solid var(--border2);border-radius:6px;color:var(--muted);cursor:pointer}
 
-/* ── FCF CARD ── */
+/* ── FCF CARD (cash basis, 2026-12) ── */
 .fcf-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--rl);padding:18px 20px;box-shadow:var(--shadow);margin-bottom:16px}
-.fcf-title{font-family:var(--mono);font-size:10px;font-weight:500;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between}
-.fcf-title span{font-size:11px;color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0}
-.fcf-rows{display:flex;flex-direction:column;gap:0}
-.fcf-row{display:flex;align-items:baseline;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)}
-.fcf-row:last-child{border-bottom:none}
-.fcf-row.total{border-top:2px solid var(--border);border-bottom:none;padding-top:10px;margin-top:4px}
-.fcf-label{font-size:13px;color:var(--text)}
+.fcf-bar{display:flex;height:14px;border-radius:4px;overflow:hidden;gap:2px;margin:4px 0 8px;background:var(--surface2)}
+.fcf-bar span{display:block;height:100%;min-width:2px}
+.fcf-seg-fixed{background:var(--c2)}
+.fcf-seg-var{background:color-mix(in srgb,var(--c2) 60%,var(--surface))}
+.fcf-seg-ot{background:color-mix(in srgb,var(--c2) 35%,var(--surface))}
+.fcf-seg-save{background:repeating-linear-gradient(135deg,var(--text) 0 2px,transparent 2px 6px)}
+.fcf-seg-left{background:var(--surface);box-shadow:inset 0 0 0 1px var(--border2)}
+.fcf-seg-short{background:repeating-linear-gradient(45deg,var(--text) 0 1px,transparent 1px 4px);box-shadow:inset 0 0 0 1px var(--text)}
+.fcf-key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:11px;color:var(--muted);margin-bottom:14px}
+.fcf-key i{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:5px}
+.fcf-rows{display:grid;grid-template-columns:minmax(0,1fr) auto auto;column-gap:0}
+.fcf-rows > div{padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;color:var(--text)}
+.fcf-rows > .fcf-grp{grid-column:1/-1;font-family:var(--mono);font-size:10px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;padding-top:14px !important;border-bottom:none !important}
 .fcf-sub{font-size:11px;color:var(--faint);margin-left:6px}
-.fcf-val{font-family:var(--mono);font-size:13px;font-weight:500;white-space:nowrap}
-.fcf-val.pos{color:var(--green)}
-.fcf-val.neg{color:var(--terra)}
-.fcf-val.neutral{color:var(--muted)}
-.fcf-val.total-val{font-size:15px}
-.fcf-note{font-size:11px;color:var(--faint);margin-top:8px;line-height:1.5}
+.fcf-rows > .fcf-ind{padding-left:14px;color:var(--muted)}
+.fcf-rows > .fcf-pct{font-family:var(--mono);font-size:11px;color:var(--faint);text-align:right;white-space:nowrap;padding-left:18px;padding-top:8px;padding-bottom:4px}
+.fcf-rows > .fcf-amt{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;padding-left:18px}
+.fcf-rows > .fcf-tot{font-weight:600;border-bottom:none;border-top:1.5px solid var(--text);padding-top:8px}
+.fcf-rows > .fcf-tot.fcf-amt{font-size:15px}
+.fcf-note{font-size:11px;color:var(--faint);margin-top:12px;line-height:1.5}
 
 
 .card-drawer-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:200;opacity:0;transition:opacity .2s;pointer-events:none}
@@ -1326,9 +1339,12 @@ tr:hover .racts,tr.editing .racts{opacity:1}
         <div class="chart-head">
           <span class="chart-title">Total credit balance history</span>
           <div class="legend">
-            <span id="credit-hist-note" style="color:var(--faint)">all cards, weekly, from the ledger</span>
+            <span><span class="lg-ln"></span>weekly balance</span>
+            <span><span class="lg-ln dash"></span>13-week average</span>
+            <span id="credit-hist-note" style="color:var(--faint)">all cards, from the ledger</span>
           </div>
         </div>
+        <div class="cr-stats" id="credit-stats"></div>
         <div class="chart-wrap" style="height:220px"><canvas id="c-credit"></canvas></div>
       </div>
 
@@ -2199,7 +2215,7 @@ function bootDashboard() {
 //     a changed URL can never paint another deployment's data. Never saved in demo.
 //   * While stale, every control in STALE_BLOCKED is inert (decision D1). Quick Add
 //     creates stay enabled: idempotent appends that reference no displayed row.
-var SNAP_KEY = 'fin_snap', SNAP_VERSION = 1, SNAP_MAX_AGE_MS = 7 * 86400000;
+var SNAP_KEY = 'fin_snap', SNAP_VERSION = 2, SNAP_MAX_AGE_MS = 7 * 86400000;
 var _stale = false, _staleSince = 0;
 
 function _snapFp(u){
@@ -7340,86 +7356,112 @@ function pmSelect(id, val, cls, dataField) {
   return s + '</select>';
 }
 
+// Free cash flow, CASH basis (decided 2026-12, backlog #26): what leaves checking
+// each month, averaged over the 12 most recent COMPLETE months (the current
+// month is partial and would drag income down). Loan and mortgage payments
+// count in full (principal included); there is no separate interest row (it
+// is inside the payment -- the old card subtracted it twice). Order:
+//   income - required spending = left before saving
+//   left before saving - (IRA/529/EF + extra principal) = left after saving
+// "Left after saving" is what discretionary spending has to fit in.
+// Income parts always sum to the total ("Other" = STAR credit, NHSC, etc.).
+// Meaning is carried by labels, order and weight; the bar by lightness and
+// hatch, never hue (Invariant 5).
 function renderFcfCard(){
   var el = $('fcf-card');
   if(!el) return;
-
   var monthly = allData && allData.monthly;
   if(!monthly || !monthly.length){ el.innerHTML=''; return; }
 
-  // Use up to 12 months for TTM average
-  var ttmMonths = monthly.slice(0, 12);
-  var n = ttmMonths.length;
-
-  function ttmAvg(key){
-    var months = ttmMonths.filter(function(m){ return m[key] != null; });
-    if(!months.length) return null;
-    var sum = months.reduce(function(s,m){ return s + (m[key]||0); }, 0);
-    return Math.round(sum / months.length * 100) / 100;
+  var now = new Date(), curName = MONTH_NAMES[now.getMonth()] + ' ' + now.getFullYear();
+  var win = monthly.filter(function(m){ return m.month !== curName; }).slice(0, 12);
+  if(!win.length){ el.innerHTML=''; return; }
+  function avg(key){
+    var ms = win.filter(function(m){ return m[key] != null; });
+    if(!ms.length) return null;
+    return Math.round(ms.reduce(function(s,m){ return s + (m[key]||0); }, 0) / ms.length * 100) / 100;
   }
+  var income   = avg('income') || 0;
+  var ben      = avg('benIncome') || 0;
+  var jenna    = avg('jennaIncome') || 0;
+  var other    = Math.round((income - ben - jenna) * 100) / 100;
+  var fixed    = avg('fixedFcf') || 0;
+  var variable = avg('variable') || 0;
+  var oneTime  = avg('nonDiscOneTime') || 0;
+  var saving   = avg('fixedSavings') || 0;
+  var extraRaw = avg('fixedExtraPrincipal');          // null => backend predates the field
+  var extra    = extraRaw || 0;
+  var required = fixed + variable + oneTime;
+  var before   = Math.round((income - required) * 100) / 100;
+  var after    = Math.round((before - saving - extra) * 100) / 100;
+  var rate     = income > 0 ? (saving + extra) / income : null;
+  function pct(v){ return income > 0 ? (v < 0 ? '\u2212' : '') + Math.round(Math.abs(v) / income * 100) + '%' : ''; }
+  function money(v){ return (v < 0 ? '\u2212' : '') + fmt(Math.abs(v), 0); }
+  var oldest = win[win.length-1].month, newest = win[0].month;
+  function shortM(n){ var p = String(n).split(' '); return p[0].slice(0,3) + ' ' + p[1]; }
+  var period = (win.length < 12 ? win.length + '-month' : '12-month') + ' avg per month \u00b7 ' + shortM(oldest) + ' to ' + shortM(newest);
 
-  var income       = ttmAvg('income')       || 0;
-  var benIncome    = ttmAvg('benIncome')     || 0;
-  var jennaIncome  = ttmAvg('jennaIncome')   || 0;
-  var fixedFcf     = ttmAvg('fixedFcf')     || 0;  // fixed excl. savings + extra principal
-  var fixedSavings = ttmAvg('fixedSavings') || 0;  // IRA + 529 + Emergency Fund
-  var variable     = ttmAvg('variable')     || 0;  // groceries + gas
-  var nonDiscOT    = ttmAvg('nonDiscOneTime')|| 0;  // non-disc one-time expenses
-  var loanInterest = (allData && allData.loanInterest) || 0;
+  // Bar: segments as a share of max(income, everything going out); a shortfall
+  // is drawn hatched past the income mark.
+  var outflow = required + saving + extra;
+  var scale = Math.max(income, outflow) || 1;
+  function seg(cls, v, title){ return v > 0 ? '<span class="'+cls+'" style="flex:0 0 '+(v/scale*100).toFixed(2)+'%" title="'+esc(title)+'"></span>' : ''; }
+  var bar = '<div class="fcf-bar" role="img" aria-label="Where income goes">'+
+    seg('fcf-seg-fixed', fixed, 'Fixed '+pct(fixed))+seg('fcf-seg-var', variable, 'Groceries + gas '+pct(variable))+
+    seg('fcf-seg-ot', oneTime, 'One-time '+pct(oneTime))+seg('fcf-seg-save', saving + extra, 'Saving '+pct(saving+extra))+
+    (after >= 0 ? seg('fcf-seg-left', after, 'Left '+pct(after)) : seg('fcf-seg-short', -after, 'Short '+money(after)))+
+    '</div>'+
+    '<div class="fcf-key">'+
+      '<span><i class="fcf-seg-fixed"></i>fixed '+pct(fixed)+'</span>'+
+      '<span><i class="fcf-seg-var"></i>groceries + gas '+pct(variable)+'</span>'+
+      '<span><i class="fcf-seg-ot"></i>one-time '+pct(oneTime)+'</span>'+
+      '<span><i class="fcf-seg-save"></i>saving '+pct(saving+extra)+'</span>'+
+      (after >= 0 ? '<span><i class="fcf-seg-left"></i>left '+pct(after)+'</span>'
+                  : '<span><i class="fcf-seg-short"></i>short '+money(-after)+'</span>')+
+    '</div>';
 
-  // Post-savings FCF = income − operating fixed − variable − non-disc one-time − loan interest
-  var totalOpEx   = fixedFcf + variable + nonDiscOT + loanInterest;
-  var fcfPost     = income - totalOpEx;
+  function stat(k, v, sub){ return '<div class="cr-stat"><span class="k">'+k+'</span><span class="v">'+v+'</span>'+(sub?'<span class="s">'+sub+'</span>':'')+'</div>'; }
+  var stats = '<div class="cr-stats">'+
+    stat('Left before saving', money(before), pct(before)+' of income')+
+    stat('Saving', money(saving + extra), rate != null ? Math.round(rate*100)+'% of income' : '')+
+    stat('Left after saving', money(after), after >= 0 ? 'for discretionary spending' : '\u26a0 short each month')+
+  '</div>';
 
-  // Pre-savings FCF = post-savings + planned savings added back
-  var fcfPre      = fcfPost + Math.abs(fixedSavings);
-
-  var monthsLabel = n < 12 ? n+'-month avg' : 'TTM avg';
-
-  function row(label, val, sub, cls, indent){
-    var valCls = cls || 'neutral';
-    var sign   = val < 0 ? '− ' : val > 0 ? '+ ' : '';
-    return '<div class="fcf-row"'+(indent?' style="padding-left:20px"':'')+'>'+
-      '<span class="fcf-label">'+esc(label)+(sub?'<span class="fcf-sub">'+esc(sub)+'</span>':'')+'</span>'+
-      '<span class="fcf-val '+valCls+'">'+sign+fmt(Math.abs(val),2)+'</span></div>';
+  function grp(t){ return '<div class="fcf-grp">'+esc(t)+'</div>'; }
+  function line(label, sub, v, opts){
+    opts = opts || {};
+    var c = opts.tot ? ' fcf-tot' : '', ind = opts.ind ? ' fcf-ind' : '';
+    return '<div class="'+(c+ind).trim()+'">'+esc(label)+(sub ? '<span class="fcf-sub">'+esc(sub)+'</span>' : '')+'</div>'+
+      '<div class="fcf-pct'+c+'">'+(opts.noPct ? '' : pct(opts.out ? Math.abs(v) : v))+'</div>'+
+      '<div class="fcf-amt'+c+'">'+(opts.out ? '\u2212' : '')+money(opts.out ? Math.abs(v) : v)+'</div>';
   }
+  var rows = '<div class="fcf-rows">'+
+    grp('Income')+
+    line('Ben', 'Schr\u00f6dinger', ben, {ind:true})+
+    line('Jenna', "St. Joe's", jenna, {ind:true})+
+    (Math.abs(other) >= 0.5 ? line('Other', 'STAR credit, NHSC, etc.', other, {ind:true}) : '')+
+    line('Income', '', income, {tot:true, noPct:true})+
+    grp('Required spending')+
+    line('Fixed obligations', 'mortgage, car, student loans, daycare net of FSA, bills', fixed, {out:true})+
+    line('Groceries + gas', '', variable, {out:true})+
+    line('Non-discretionary one-time', '', oneTime, {out:true})+
+    line('Left before saving', '', before, {tot:true})+
+    grp('Saving')+
+    line('IRA, 529, emergency fund', '', saving, {out:true})+
+    (extraRaw == null ? '' : line('Extra loan principal', '', extra, {out:true}))+
+    line('Left after saving', after >= 0 ? 'for discretionary spending' : 'short \u2014 spending + saving exceed income', after, {tot:true})+
+  '</div>';
 
   el.innerHTML = '<div class="fcf-card">'+
-    '<div class="fcf-title">Free Cash Flow <span>'+monthsLabel+' · per month</span></div>'+
-
-    // Income breakdown
-    '<div class="fcf-rows">'+
-    row('Income', income, 'total household', 'pos')+
-    (benIncome  ? row('Ben (Schrödinger)',  benIncome,  '', 'pos', true) : '')+
-    (jennaIncome? row('Jenna (St. Joe\'s)', jennaIncome,'', 'pos', true) : '')+
-
-    // Operating outflows
-    row('Fixed expenses',    -fixedFcf,    'recurring obligations incl. net daycare', 'neg')+
-    row('Variable expenses', -variable,    'groceries + gas', 'neg')+
-    (nonDiscOT ? row('Non-disc. one-time', -nonDiscOT, 'necessary unplanned', 'neg') : '')+
-    (loanInterest > 0 ? row('Loan interest', -loanInterest, 'cash cost of debt', 'neg') : '')+
-
-    // Post-savings FCF
-    '<div class="fcf-row total">'+
-    '<span class="fcf-label"><strong>FCF (post-savings)</strong><span class="fcf-sub">after IRA, 529, emergency fund</span></span>'+
-    '<span class="fcf-val total-val '+(fcfPost>=0?'pos':'neg')+'">'+fmt(fcfPost,2)+'</span>'+
-    '</div>'+
-
-    // Add back savings to show pre-savings
-    (fixedSavings ? row('Add back planned savings', Math.abs(fixedSavings), 'IRA + 529 + emergency fund', 'neutral') : '')+
-    '<div class="fcf-row total" style="border-top:1px dashed var(--border)">'+
-    '<span class="fcf-label"><strong>FCF (pre-savings)</strong><span class="fcf-sub">before wealth-building</span></span>'+
-    '<span class="fcf-val total-val '+(fcfPre>=0?'pos':'neg')+'">'+fmt(fcfPre,2)+'</span>'+
-    '</div>'+
-
-    '</div>'+  // fcf-rows
-    '<div class="fcf-note">'+
-    'Daycare shown net of FSA benefit ($625/mo = $7,500/yr ÷ 12) rather than variable reimbursement timing. '+
-    'Income averaged over TTM (smooths Jenna\'s 3-paycheck months and Ben\'s bimonthly schedule). '+
-    'Emergency fund contributions excluded — restoring a target balance, not new savings. '+
-    'Excludes credit card payments (settlement), loan principal (balance sheet), and discretionary spending.'+
-    '</div>'+
-    '</div>';  // fcf-card
+    '<div class="chart-head"><span class="chart-title">Free cash flow</span>'+
+      '<div class="legend"><span style="color:var(--faint)">cash basis \u00b7 '+esc(period)+'</span></div></div>'+
+    stats + bar + rows +
+    '<div class="fcf-note">Cash out of checking, so loan and mortgage payments count in full, principal included. '+
+      'Daycare is net of the FSA benefit ($625/mo average) rather than the reimbursement dates. '+
+      "Jenna's student loans are paid from NHSC money kept in the HYSA; that funding counts as income only when it's logged in the Income Log. "+
+      'Card payments are not counted (the purchases already are); discretionary spending is what "left after saving" has to cover.'+
+      (extraRaw == null ? ' \u26a0 Extra loan principal needs the backend update; it is not counted yet.' : '')+
+    '</div></div>';
 }
 
 
@@ -7775,29 +7817,78 @@ async function logCreditSnapshot(){
 }
 
 
+// Total credit balance history (Accounts). Design (2026-12): the balance is a
+// sawtooth (charges accrue, payments drop it), so straight segments (tension 0)
+// -- a spline invented curvature that never happened. Neutral ink (--c2), not
+// --terra: a normal card balance isn't an alarm. A trailing 13-week mean shows
+// the trend the weekly noise hides. Series differ by dash + width + fill +
+// legend label, never hue alone (Invariant 5). Stats row: now, 13-week average,
+// 52-week high with its date.
+function _hexA(hex, a){
+  var m = /^#?([0-9a-f]{6})$/i.exec(String(hex||'').trim());
+  if(!m) return 'rgba(62,107,143,'+a+')';
+  var n = parseInt(m[1],16);
+  return 'rgba('+((n>>16)&255)+','+((n>>8)&255)+','+(n&255)+','+a+')';
+}
+function _rollMean(vals, w){
+  var out = [], sum = 0;
+  for(var i=0;i<vals.length;i++){
+    sum += vals[i]; if(i >= w) sum -= vals[i-w];
+    out.push(i >= Math.min(w,4)-1 ? Math.round(sum/Math.min(i+1,w)*100)/100 : null);
+  }
+  return out;
+}
+function _crK(v){ return '$'+(Math.abs(v)>=1000 ? (v/1000).toFixed(v%1000?1:0)+'k' : Math.round(v)); }
 function renderCreditChart(points){
   // points: [{date:'YYYY-MM-DD', balance}] oldest-first, from cardBalances.history.
-  // One series (total balance); no limit line -- at ~$150k it sat off-scale.
+  // No limit line -- at ~$150k it sat off-scale.
   var wrap = $('c-credit').parentElement.parentElement;
   if(!points || !points.length){ wrap.style.display='none'; return; }
   wrap.style.display='';
-  var labels   = points.map(function(h){
-    return new Date(h.date+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'2-digit'});
-  });
+  function d(iso){ return new Date(iso+'T12:00:00'); }
+  var labels   = points.map(function(h){ return h.date; });
   var balances = points.map(function(h){ return h.balance; });
+  var avg      = _rollMean(balances, 13);
+  var last     = points.length - 1;
+
+  var y52 = points.slice(Math.max(0, points.length-52));
+  var hi  = y52.reduce(function(m,p){ return p.balance > m.balance ? p : m; }, y52[0]);
+  var st  = $('credit-stats');
+  if(st){
+    function stat(k, v, sub){ return '<div class="cr-stat"><span class="k">'+k+'</span><span class="v">'+v+'</span>'+(sub?'<span class="s">'+sub+'</span>':'')+'</div>'; }
+    st.innerHTML =
+      stat('Now', fmt(balances[last],0), d(points[last].date).toLocaleDateString('en-US',{month:'short',day:'numeric'}))+
+      (avg[last]!=null ? stat('13-week avg', fmt(avg[last],0), 'typical carried balance') : '')+
+      stat('52-week high', fmt(hi.balance,0), d(hi.date).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}));
+  }
+
+  // Phones: last 52 weeks only (same rule as chartMonths for the Budget charts);
+  // the average is computed on the FULL series first so its start isn't truncated.
+  var narrow = !!(window.matchMedia && window.matchMedia('(max-width:768px)').matches);
+  if(narrow && labels.length > 52){
+    var cut = labels.length - 52;
+    labels = labels.slice(cut); balances = balances.slice(cut); avg = avg.slice(cut); last = labels.length - 1;
+  }
   if(cCredit) cCredit.destroy();
-  var t=chartTheme();
+  var t=chartTheme(), ink=cssv('--text','#1d1d1b');
+  var radii = balances.map(function(_,i){ return i===last ? 3.5 : 0; });
   cCredit = new Chart($('c-credit'),{
     type:'line',
     data:{ labels:labels, datasets:[
-      { label:'Total balance', data:balances, borderColor:t.terra, borderWidth:2, pointRadius:0, pointHitRadius:6, fill:false, tension:.2 }
+      { label:'Weekly balance', data:balances, borderColor:t.c2, backgroundColor:_hexA(t.c2,.10),
+        borderWidth:1.75, fill:'origin', tension:0, pointRadius:radii, pointBackgroundColor:t.c2, pointHitRadius:6, order:2 },
+      { label:'13-week average', data:avg, borderColor:ink, borderWidth:1.5, borderDash:[6,4],
+        fill:false, tension:0.3, pointRadius:0, pointHitRadius:0, spanGaps:true, order:1 }
     ]},
-    options:{ responsive:true, maintainAspectRatio:false,
-      plugins:{ legend:{display:false}, tooltip:{ callbacks:{ label:function(ctx){ return 'Total balance: '+fmt(ctx.parsed.y,2); }}}},
+    options:{ responsive:true, maintainAspectRatio:false, interaction:{mode:'index', intersect:false},
+      plugins:{ legend:{display:false}, tooltip:{ callbacks:{
+        title:function(items){ return 'Week of '+d(labels[items[0].dataIndex]).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); },
+        label:function(ctx){ return ctx.dataset.label+': '+fmt(ctx.parsed.y,2); } }}},
       scales:{
-        x:{ ticks:{color:t.tick,font:{size:11},maxTicksLimit:12,autoSkip:true}, grid:{display:false}, border:{display:false} },
-        y:{ beginAtZero:true,
-            ticks:{color:t.tick,font:{size:11},callback:function(v){return '$'+(Math.abs(v)>=1000?(v/1000).toFixed(v%1000?1:0)+'k':v);}},
+        x:{ ticks:{color:t.tick,font:{size:11},maxTicksLimit:narrow?5:9,autoSkip:true,maxRotation:0,
+              callback:function(v){ var x=d(this.getLabelForValue(v)); return x.toLocaleDateString('en-US',{month:'short'})+" '"+String(x.getFullYear()).slice(2); }},
+            grid:{display:false}, border:{display:false} },
+        y:{ beginAtZero:true, ticks:{color:t.tick,font:{size:11},maxTicksLimit:5,callback:_crK},
             grid:{color:t.grid}, border:{display:false} }
       }
     }

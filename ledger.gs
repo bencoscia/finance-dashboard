@@ -36,7 +36,7 @@ var LEDGER_FIXED   = 'Fixed Log';
 var LEDGER_INCOME  = 'Income Log';
 var LEDGER_VARHIST = 'Variable History';
 
-var LEDGER_CACHE_VERSION = 'ledger_v1'; // bump on every getLedgerMonthly shape change
+var LEDGER_CACHE_VERSION = 'ledger_v2'; // bump on every getLedgerMonthly shape change. v2 (2026-12): monthly rows carry fixedExtraPrincipal
 var LEDGER_CACHE_KEY     = LEDGER_CACHE_VERSION + '_monthly';
 
 var LEDGER_CATEGORIES = ['onetime', 'groceries', 'gas', 'transfer'];
@@ -690,7 +690,7 @@ function ledgerComputeMonths() {
   // fcf/savings/daycare use listed amounts regardless of paid status)
   var fcf = {};
   function fb(mk) {
-    if (!fcf[mk]) fcf[mk] = { fixedFcf: 0, fixedSavings: 0, daycareGross: 0, benIncome: 0, jennaIncome: 0 };
+    if (!fcf[mk]) fcf[mk] = { fixedFcf: 0, fixedSavings: 0, fixedExtra: 0, daycareGross: 0, benIncome: 0, jennaIncome: 0 };
     return fcf[mk];
   }
   var i, r, mk;
@@ -708,6 +708,10 @@ function ledgerComputeMonths() {
     else if (nm.indexOf('Daycare Reimbursement') >= 0) { daycareReimb[mk] = (daycareReimb[mk] || 0) + amt; }
     else {
       if (isSavings) b.fixedSavings += amt;
+      // Extra principal is in FCF_EXCLUDE_FIXED but not a savings item, so it used
+      // to vanish from the FCF card entirely ($4,275.06 in Dec 2025). Cash view
+      // (2026-12): it is cash out, reported on its own beside savings.
+      else if (nm.indexOf('Extra loan') >= 0) b.fixedExtra += amt;
       if (!isExcluded) b.fixedFcf += amt;
     }
   }
@@ -751,6 +755,7 @@ function ledgerComputeMonths() {
     var fixedFcf = f.fixedFcf + (f.daycareGross > 0 ? Math.max(0, daycareNet) : 0);
     row.fixedFcf = Math.round(fixedFcf * 100) / 100;
     row.fixedSavings = Math.round(f.fixedSavings * 100) / 100;
+    row.fixedExtraPrincipal = Math.round(f.fixedExtra * 100) / 100;
     row.daycareGross = Math.round(f.daycareGross * 100) / 100;
     row.daycareNet = Math.round(Math.max(0, daycareNet) * 100) / 100;
     out.push(row);
