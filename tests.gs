@@ -314,66 +314,73 @@ function testSplitTransaction() {
   if (r2b) deleteTransaction({ month: TEST_SHEET_NAME, rowIndex: r2b.rowIndex });
 }
 
+// makeCardPayment + voidLastPayment against SCRATCH tabs only (backlog #20).
+// The old version paid $1.11 on the LIVE AMEX row and, if the void failed,
+// called an undefined _adjustCardBalance -- leaving a fake payment in Card
+// Payments and a wrong last-payment date/amount in Card Trackers. Now the two
+// sheet-name globals are pointed at scratch tabs inside try/finally (same
+// pattern as testLedger's LEDGER_FIXED swap), the tabs are re-seeded to a known
+// state every run, and nothing outside them is ever written.
+// Setup (once, by hand -- no sheet-creating code): two EMPTY tabs named
+// _TestScratchCards_ and _TestScratchCardPay_. Missing tabs FAIL the test,
+// so it can't silently stop running.
+var CT_SCRATCH = '_TestScratchCards_';
+var CP_SCRATCH = '_TestScratchCardPay_';
 function testCardPayment() {
-  section('makeCardPayment + voidLastPayment');
+  section('makeCardPayment + voidLastPayment (scratch tabs)');
 
-  var ct = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CARD_TRACKERS_SHEET);
-  if (!ct) {
-    _note('testCardPayment skipped -- Card Trackers sheet not found');
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ct = ss.getSheetByName(CT_SCRATCH), cp = ss.getSheetByName(CP_SCRATCH);
+  if (!ct || !cp) {
+    assert(false, 'testCardPayment needs empty tabs ' + CT_SCRATCH + ' and ' + CP_SCRATCH +
+      ' (create by hand). It never touches the live Card Trackers / Card Payments.');
     return;
   }
 
-  // Find AMEX row and read its current balance -- invalidate cache first for fresh read
-  invalidateSheet(CARD_TRACKERS_SHEET);
-  var vals = ct.getDataRange().getValues();
-  var amexRow = -1, origBalance = 0;
-  for (var i = 1; i < vals.length; i++) {
-    if (String(vals[i][CT_COL_CARD-1]).trim() === 'AMEX') {
-      amexRow = i + 1;
-      origBalance = typeof vals[i][CT_COL_BALANCE-1] === 'number'
-        ? vals[i][CT_COL_BALANCE-1] : parseFloat(vals[i][CT_COL_BALANCE-1]) || 0;
-      break;
-    }
+  var realCT = CARD_TRACKERS_SHEET, realCP = CARD_PAYMENTS_SHEET;
+  try {
+    CARD_TRACKERS_SHEET = CT_SCRATCH;
+    CARD_PAYMENTS_SHEET = CP_SCRATCH;
+
+    // Known state: AMEX balance $100.00, one earlier payment of $50 on 2026-01-05.
+    var prevDate = new Date(2026, 0, 5, 12);
+    ct.clearContents(); cp.clearContents();
+    ct.getRange(1, 1, 2, 8).setValues([
+      ['Card', 'Credit Limit', 'Balance', 'Last Payment', 'Amount', 'Utilization', 'Due', 'Seed Balance'],
+      ['AMEX', 40700, 100, prevDate, -50, '', '19th', 0]]);
+    cp.getRange(1, 1, 2, 4).setValues([
+      ['Date', 'Card', 'Amount', 'Month'],
+      [prevDate, 'AMEX', -50, 'January 2026']]);
+    SpreadsheetApp.flush();
+    invalidateSheet(CT_SCRATCH); invalidateSheet(CP_SCRATCH);
+
+    var pay = makeCardPayment({ cardName: 'AMEX', amount: 1.11, date: '2026-02-01', month: 'February 2026' });
+    _note('pay: ' + JSON.stringify(pay));
+    assert(pay.ok, 'makeCardPayment returns ok');
+    assertApprox(pay.newBalance, 98.89, 'Balance decreased by payment amount');
+    assertEqual(cp.getLastRow(), 3, 'Payment appended exactly one Card Payments row');
+
+    var v = voidLastPayment({ cardName: 'AMEX' });
+    _note('void: ' + JSON.stringify(v));
+    assert(v.ok, 'voidLastPayment returns ok');
+    assertApprox(v.voidedAmount, -1.11, 'Voided the payment just made (not the older one)');
+    assertApprox(v.newBalance, 100, 'Balance restored after void');
+    assertEqual(cp.getLastRow(), 2, 'Void removed only that row; the earlier payment is kept');
+
+    var row = ct.getRange(2, 1, 1, 5).getValues()[0];
+    assertApprox(row[2], 100, 'Card Trackers balance physically restored');
+    assertApprox(row[4], -50, 'Last-payment amount falls back to the earlier payment');
+    assert(row[3] instanceof Date && row[3].getTime() === prevDate.getTime(),
+      'Last-payment date falls back to the earlier payment');
+
+    assert(voidLastPayment({ cardName: 'Citi' }).error,
+      'Void on a card with no payments errors instead of deleting another card\'s row');
+    assertEqual(cp.getLastRow(), 2, 'Failed void deleted nothing');
+  } finally {
+    CARD_TRACKERS_SHEET = realCT;
+    CARD_PAYMENTS_SHEET = realCP;
+    invalidateSheet(CT_SCRATCH); invalidateSheet(CP_SCRATCH);
   }
-
-  if (amexRow < 0) {
-    _note('testCardPayment skipped -- AMEX not found in Card Trackers');
-    return;
-  }
-
-  // Record a test payment with a distinctive month label so void finds it reliably
-  var testAmount = 1.11;
-  var testMonth  = '_TEST_PAYMENT_DO_NOT_USE_';
-  var payResult  = makeCardPayment({
-    cardName: 'AMEX',
-    amount:   testAmount,
-    date:     '2026-01-01',
-    month:    testMonth,
-  });
-  _note('payResult: ' + JSON.stringify(payResult) + ' origBalance=' + origBalance);
-
-  assert(payResult.ok, 'makeCardPayment returns ok');
-  assertApprox(payResult.newBalance, origBalance - testAmount,
-    'Balance decreased by payment amount');
-
-  // Void it
-  var voidResult = voidLastPayment({ cardName: 'AMEX' });
-  _note('voidResult: ' + JSON.stringify(voidResult));
-  if (!voidResult.ok) {
-    _note('voidLastPayment error (balance manually restored): ' + voidResult.error);
-    // Manually restore balance so test doesn't corrupt real data
-    _adjustCardBalance('AMEX', testAmount);
-  }
-
-  assert(voidResult.ok, 'voidLastPayment returns ok');
-  assertApprox(voidResult.newBalance, origBalance,
-    'Balance restored to original after void');
-
-  // Verify Card Trackers col C is back to original
-  var newVals = ct.getDataRange().getValues();
-  var newBal  = newVals[amexRow-1][CT_COL_BALANCE-1];
-  assertApprox(typeof newBal === 'number' ? newBal : parseFloat(newBal) || 0,
-    origBalance, 'Card Trackers balance physically restored after void');
 }
 
 function testBooleanDiscFlags() {

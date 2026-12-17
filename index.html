@@ -1839,7 +1839,7 @@ function initEventListeners(){
     'showSetup':          showSetup,
     'closeCardDrawer':    closeCardDrawer,
     // Wrapped: a bare reference would pass the click event as `desc` ([object PointerEvent]).
-    'addSplitRow':        function(){ var t=txns[splitSourceIdx]; addSplitRow('', null, false, t?t.paymentMethod:'', false, false, false); },
+    'addSplitRow':        function(){ addSeededSplitRow(); },
     'submitSplit':        submitSplit,
     'hideSplitModal':     hideSplitModal,
     'submitChkEntry':     submitChkEntry,
@@ -6436,7 +6436,7 @@ function showSplitModal(i){
   splitRowCount = 0;
   _adderItems = {};
   addSplitRow(t.description, t.cost||0, false, t.paymentMethod, t.discretionary, t.ben, t.jenna, true);
-  addSplitRow('', 0, false, t.paymentMethod, false, false, false);
+  addSeededSplitRow();
 
   updateSplitRemainder();
   teleportModal('split-modal-backdrop');
@@ -6451,6 +6451,20 @@ function hideSplitModal(){
   splitSourceIdx = -1;
   // Save tax rate
   if($('split-tax-rate')) lsSet(TAX_RATE_KEY, $('split-tax-rate').value);
+}
+
+// Every line after the first starts as a copy of the split's settings: the ORIGINAL
+// transaction's description (line 1's text is often rewritten to name one item), and
+// the Tax / Disc / Ben / Jenna boxes + payment method AS LINE 1 CURRENTLY SHOWS THEM,
+// so un-ticking Ben on line 1 before '+ Add line' carries over. Price stays blank/auto.
+function addSeededSplitRow(){
+  var t = txns[splitSourceIdx] || {};
+  var r1 = $('split-rows').querySelector('.split-row[data-sid]');
+  function ck(f, dflt){ var el = r1 && r1.querySelector('[data-field="'+f+'"]'); return el ? el.checked : !!dflt; }
+  var pmEl = r1 && r1.querySelector('[data-field="pm"]');
+  addSplitRow(t.description || '', null, ck('taxed', false),
+    (pmEl && pmEl.value) || t.paymentMethod || '',
+    ck('disc', t.discretionary), ck('ben', t.ben), ck('jenna', t.jenna));
 }
 
 // manual=true pins the row's price; otherwise the row is 'auto' and, while it is the
