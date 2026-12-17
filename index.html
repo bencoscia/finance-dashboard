@@ -210,6 +210,13 @@ body{font-family:var(--sans);background:var(--bg);color:var(--text);min-height:1
 .tab-btn{font-family:var(--mono);font-size:12px;font-weight:500;text-transform:uppercase;letter-spacing:.07em;padding:9px 14px;background:transparent;border:none;border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer;color:var(--muted);transition:color .15s,border-color .15s}
 .tab-btn.active{color:var(--text);border-bottom-color:var(--green)}
 .tab-btn:hover:not(.active){color:var(--text)}
+/* Desktop tab bar (2026-12): labels share the full width and scale up. The phone
+   bottom bar (768px block) sets its own flex + 11px, so it is unaffected. */
+@media (min-width:769px){
+  .tabs{gap:0}
+  .tab-btn{flex:1 1 auto;text-align:center;white-space:nowrap;font-size:15px;letter-spacing:.06em;padding:12px 8px}
+}
+@media (min-width:769px) and (max-width:1100px){ .tab-btn{font-size:13px;letter-spacing:.04em;padding:11px 4px} }
 .tab-btn .tl-short{display:none}   /* short label shown only in the phone bottom bar */
 .tab-panel{display:none}
 /* touch feel (all widths; harmless on desktop): no rubber-band/pull-to-refresh
@@ -681,6 +688,27 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .fcf-rows > .fcf-tot{font-weight:600;border-bottom:none;border-top:1.5px solid var(--text);padding-top:8px}
 .fcf-rows > .fcf-tot.fcf-amt{font-size:15px}
 .fcf-note{font-size:11px;color:var(--faint);margin-top:12px;line-height:1.5}
+/* Desktop type scale for the Accounts chart + FCF pair (2026-12): the base sizes
+   above are phone sizes; on a laptop they read too small. Scoped to .acct-pair so
+   other chart cards keep their sizes. Chart axis ticks follow in renderCreditChart. */
+@media (min-width:769px){
+  .acct-pair .chart-title{font-size:13px}
+  .acct-pair .legend,.acct-pair .fcf-key{font-size:13px}
+  .acct-pair .lg-ln{width:22px}
+  .acct-pair .cr-stats{gap:8px 32px;margin-bottom:16px}
+  .acct-pair .cr-stat .k{font-size:12px}
+  .acct-pair .cr-stat .v{font-size:24px}
+  .acct-pair .cr-stat .s{font-size:13px}
+  .acct-pair .fcf-bar{height:16px}
+  .acct-pair .fcf-key i{width:12px;height:12px}
+  .acct-pair .fcf-rows > div{font-size:15px;padding:8px 0}
+  .acct-pair .fcf-rows > .fcf-grp{font-size:12px;padding-top:16px}
+  .acct-pair .fcf-sub{font-size:13px}
+  .acct-pair .fcf-rows > .fcf-pct{font-size:13px;padding-top:10px;padding-bottom:6px}
+  .acct-pair .fcf-rows > .fcf-tot{padding-top:10px}
+  .acct-pair .fcf-rows > .fcf-tot.fcf-amt{font-size:18px}
+  .acct-pair .fcf-note{font-size:13px}
+}
 
 
 .card-drawer-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:200;opacity:0;transition:opacity .2s;pointer-events:none}
@@ -7883,6 +7911,7 @@ function renderCreditChart(points){
   }
   if(cCredit) cCredit.destroy();
   var t=chartTheme(), ink=cssv('--text','#1d1d1b');
+  var tickPx = window.innerWidth > 768 ? 13 : 11;   // matches the .acct-pair desktop type scale
   var radii = balances.map(function(_,i){ return i===last ? 3.5 : 0; });
   cCredit = new Chart($('c-credit'),{
     type:'line',
@@ -7897,10 +7926,10 @@ function renderCreditChart(points){
         title:function(items){ return 'Week of '+d(labels[items[0].dataIndex]).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); },
         label:function(ctx){ return ctx.dataset.label+': '+fmt(ctx.parsed.y,2); } }}},
       scales:{
-        x:{ ticks:{color:t.tick,font:{size:11},maxTicksLimit:narrow?5:9,autoSkip:true,maxRotation:0,
+        x:{ ticks:{color:t.tick,font:{size:tickPx},maxTicksLimit:narrow?5:9,autoSkip:true,maxRotation:0,
               callback:function(v){ var x=d(this.getLabelForValue(v)); return x.toLocaleDateString('en-US',{month:'short'})+" '"+String(x.getFullYear()).slice(2); }},
             grid:{display:false}, border:{display:false} },
-        y:{ beginAtZero:true, ticks:{color:t.tick,font:{size:11},maxTicksLimit:5,callback:_crK},
+        y:{ beginAtZero:true, ticks:{color:t.tick,font:{size:tickPx},maxTicksLimit:5,callback:_crK},
             grid:{color:t.grid}, border:{display:false} }
       }
     }
