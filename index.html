@@ -3061,6 +3061,8 @@ function qaRenderFields(){
       '<label><input type="checkbox" id="qa-jenna" checked> Jenna</label></div>'+
       '<div class="qa-check-row">'+
       '<label><input type="checkbox" id="qa-hsa-flag"> HSA-eligible (creates a needs-review draft on the HSA tab)</label></div>'+
+      '<div class="qa-check-row">'+
+      '<label title="Not posted yet: flags it \u23f3 for review (Transactions tab, account tiles)"><input type="checkbox" id="qa-pending"> \u23f3 Pending (not posted yet)</label></div>'+
       field('Tags','<div class="qa-tags-chips" id="qa-tags-chips"></div>'+
         '<input type="text" id="qa-tag-input" list="qa-tag-suggest" placeholder="Type a tag, press Enter">'+
         '<datalist id="qa-tag-suggest">'+Object.keys(getAllKnownTags()).sort().map(function(t){return '<option value="'+esc(t)+'">';}).join('')+'</datalist>');
@@ -3078,7 +3080,9 @@ function qaRenderFields(){
       field('Books month',qaMonthSelect(today))+
       (qaType==='groceries'?field('Store','<input type="text" id="qa-store" placeholder="e.g. Wegmans">'):'')+
       field('Amount ($)','<input type="number" id="qa-amt" step="0.01" placeholder="0.00">')+
-      field('Payment method',pmSel);
+      field('Payment method',pmSel)+
+      '<div class="qa-check-row">'+
+      '<label title="Not posted yet: flags it \u23f3 for review (Transactions tab, account tiles)"><input type="checkbox" id="qa-pending"> \u23f3 Pending (not posted yet)</label></div>';
     qaWireMonthSync();
   } else if(qaType==='fixed'){
     f.innerHTML=
@@ -3404,6 +3408,7 @@ function qaClearForAnother(){
   qaStagedTags=[]; try { renderQaTagChips(); } catch(e){}
   var hsa=$('qa-hsa-flag'); if(hsa) hsa.checked=false;        // never carry an HSA draft into the next entry
   var disc=$('qa-disc'); if(disc) disc.checked=false;          // per-entry judgement; Ben/Jenna carry over
+  var pnd=$('qa-pending'); if(pnd) pnd.checked=false;          // per-entry: a stuck flag would mis-mark the next charge
   qaSign=1; qaSignUi();
   $('qa-err').textContent='';
   qaFocusFirst();
@@ -3508,6 +3513,8 @@ function syncMoreBtn(id){
 // definitely refused the write) always mints a new key.
 var OUTBOX_KEY = 'fin_outbox', OUTBOX_RETRY_MS = 6 * 3600 * 1000;
 var OUTBOX_TYPES = { txn:1, groceries:1, gas:1, fixed:1, checking:1 };
+// Types whose create is a Txns row, so the pending checkbox applies (qaRenderFields renders it for exactly these).
+var QA_PENDING_TYPES = { txn:1, groceries:1, gas:1 };
 
 function outboxAll(){ var l = lsGetJSON(OUTBOX_KEY, []); return Array.isArray(l) ? l : []; }
 function _outboxWrite(list){
@@ -3531,7 +3538,7 @@ function qaBuildEntry(month, amt){
   var c = function(id){ var el=$(id); return !!(el && el.checked); };
   var form = { type:t, month:month, date:v('qa-date'), amt:String(amt), desc:v('qa-desc').trim(), pm:v('qa-pm'),
                disc:c('qa-disc'), ben:c('qa-ben'), jenna:c('qa-jenna'), store:v('qa-store').trim(),
-               fxName:v('qa-fx-name').trim(), fxPaid:c('qa-fx-paid'), chkType:v('qa-chk-type'), hsa:c('qa-hsa-flag') };
+               fxName:v('qa-fx-name').trim(), fxPaid:c('qa-fx-paid'), chkType:v('qa-chk-type'), hsa:c('qa-hsa-flag'), pending:c('qa-pending') };
   var key, payload, label, ctx = { form: form };
   if(t==='txn'){
     // Flush a tag typed but never Enter-ed -- silently dropping it is quiet data loss.
@@ -3580,6 +3587,11 @@ function qaBuildEntry(month, amt){
       label = form.desc || 'Withdrawal';
     }
   } else return { error:'Unsupported entry type: '+t };
+  // Pending (Txns col L) rides on the create itself; ctx.pendKey is the fallback
+  // ledgerSetPending's idemKey for a backend that predates p.pending.
+  if(form.pending && QA_PENDING_TYPES[t]){
+    payload.pending = true; ctx.pendKey = genIdemKey('pend'); label += ' \u00b7 pending';
+  } else form.pending = false;
   return { key:key, type:t, month:month, at:Date.now(), status:'sending', label:label,
            amount:Math.abs(amt), payload:payload, ctx:ctx };
 }
@@ -3615,6 +3627,19 @@ async function outboxSend(entry, trace){
 
 async function _outboxFollowups(entry, res, warn, info){
   var f = entry.ctx.form, month = entry.month;
+  // Pending: written by ledgerAddTxn itself (pendingWritten). Refused by the header
+  // guard -> say so. Older backend (field absent) -> catch up with ledgerSetPending.
+  if(f.pending && QA_PENDING_TYPES[entry.type]){
+    if(res && res.pendingWritten === true){ /* done in the create */ }
+    else if(res && res.pendingError) warn.push('the pending flag was not saved: '+esc(res.pendingError));
+    else if(res && res.id != null){
+      try {
+        var pr = await apiPost(SCRIPT_URL,{action:'ledgerSetPending', idemKey:entry.ctx.pendKey||genIdemKey('pend'), id:res.id, pending:true});
+        if(pr && pr.error) throw new Error(pr.error);
+        afterWrite(pr, 'pending');   // tiles carry pending counts
+      } catch(pe){ warn.push('the pending flag was not saved: '+esc(pe.message)+' \u2014 set \u23f3 from the transaction list'); }
+    } else warn.push('the pending flag was not saved (no id returned) \u2014 set \u23f3 from the transaction list');
+  }
   if(entry.type==='txn'){
     var tags = f.tags || [];
     var tagsPending = tags.length && !(res && res.tagsWritten === true);
@@ -3690,7 +3715,7 @@ function outboxEdit(key){
   var chk = function(id, val){ var el=$(id); if(el) el.checked = !!val; };
   set('qa-date', f.date); set('qa-amt', f.amt); set('qa-desc', f.desc); set('qa-pm', f.pm);
   set('qa-store', f.store); set('qa-fx-name', f.fxName); set('qa-chk-type', f.chkType);
-  chk('qa-disc', f.disc); chk('qa-ben', f.ben); chk('qa-jenna', f.jenna); chk('qa-fx-paid', f.fxPaid); chk('qa-hsa-flag', f.hsa);
+  chk('qa-disc', f.disc); chk('qa-ben', f.ben); chk('qa-jenna', f.jenna); chk('qa-fx-paid', f.fxPaid); chk('qa-hsa-flag', f.hsa); chk('qa-pending', f.pending);
   qaAmtNormalize();   // a negative restored amount becomes magnitude + "refund"
   try { renderQaTagChips(); } catch(e){}
 }

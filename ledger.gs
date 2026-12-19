@@ -43,8 +43,9 @@ var LEDGER_CATEGORIES = ['onetime', 'groceries', 'gas', 'transfer'];
 
 var LEDGER_HEADERS = {};
 LEDGER_HEADERS[LEDGER_TXNS]    = ['id','date','month','description','amount','method','category','discretionary','ben','jenna','tags','pending'];
-// Txns col L 'pending' = review flag (TRUE/blank). Written only by ledgerSetPending;
-// add/update/split write cols A-J and never touch K or L.
+// Txns col L 'pending' = review flag (TRUE/blank). Written by ledgerSetPending and,
+// on create only, by ledgerAddTxn (p.pending); update/split write cols A-J and
+// never touch K or L.
 var LEDGER_COL_PENDING = 12;
 LEDGER_HEADERS[LEDGER_FIXED]   = ['id','month','name','source','amount','paid','paid_date'];
 LEDGER_HEADERS[LEDGER_INCOME]  = ['id','month','date','source','amount'];
@@ -287,14 +288,27 @@ function ledgerAddTxn(p) {
     // honoured them; an older backend omits it and the client falls back to ledgerSetTags.
     var tagsGiven = (p.tags !== undefined && p.tags !== null);
     var cleanTags = tagsGiven ? _ledgerCleanTags(p.tags) : [];
+    // Optional pending flag (col L), same single setValues. Header-guarded like
+    // ledgerSetPending: a wrong/missing L1 still saves the txn (money first) but
+    // reports pendingWritten:false + pendingError so the client says so out loud.
+    // An older backend omits pendingWritten; the client then calls ledgerSetPending.
+    var pendGiven = (p.pending === true || String(p.pending).toLowerCase() === 'true');
+    var pendOk = false, pendErr = '';
+    if (pendGiven) {
+      var hdrL = String(sheet.getRange(1, LEDGER_COL_PENDING).getValue() || '').trim().toLowerCase();
+      if (hdrL === 'pending') pendOk = true;
+      else pendErr = "Txns column L header must be 'pending' (found '" + hdrL + "'). Add it to L1 by hand.";
+    }
     var rowVals = [newId].concat(v.rec);
-    if (cleanTags.length) rowVals.push(cleanTags.join(', '));
+    if (cleanTags.length || pendOk) rowVals.push(cleanTags.join(', '));
+    if (pendOk) rowVals.push(true);
     sheet.getRange(row, 1, 1, rowVals.length).setValues([rowVals]);
     SpreadsheetApp.flush();
     invalidateLedgerCache();
     invalidateSheet(LEDGER_TXNS);
     var res = { ok: true, id: newId, month: v.rec[1] };
     if (tagsGiven) { res.tagsWritten = true; res.tags = cleanTags; }
+    if (pendGiven) { res.pendingWritten = pendOk; if (!pendOk) res.pendingError = pendErr; }
     return res;
   });
 }
@@ -1594,6 +1608,22 @@ function testLedger() {
     ledgerUpdateTxn({ id: 1, date: t1.date, month: t1.month, amount: t1.amount, method: t1.method, description: t1.description + ' (edited)' });
     ok(getLedgerTxns('2026-06').txns[0].pending === true, 'pending survives ledgerUpdateTxn (cols A-J only)');
     ok(ledgerSetPending({ id: 1, pending: false }).ok && getLedgerTxns('2026-06').txns[0].pending === false, 'setPending false clears');
+
+    // pending on create (Quick Add): one setValues, header-guarded; row dated July
+    // so the June assertions below are untouched, then removed again.
+    var ra = ledgerAddTxn({ date: '2026-07-01', amount: 3, method: 'AMEX', description: 'pend on add', pending: true });
+    ok(ra.ok && ra.pendingWritten === true, 'add with pending reports pendingWritten: ' + JSON.stringify(ra));
+    var tj = getLedgerTxns('2026-07').txns;
+    ok(tj.length === 1 && tj[0].pending === true && tj[0].tags.length === 0, 'pending-on-add reads back, tags blank');
+    var rn = ledgerAddTxn({ date: '2026-07-02', amount: 4, method: 'AMEX', description: 'no pend' });
+    ok(rn.ok && rn.pendingWritten === undefined && getLedgerTxns('2026-07').txns[1].pending === false, 'add without pending leaves col L blank');
+    scratch.getRange(1, LEDGER_COL_PENDING).setValue('');
+    var rh = ledgerAddTxn({ date: '2026-07-03', amount: 5, method: 'AMEX', description: 'bad hdr', pending: true });
+    scratch.getRange(1, LEDGER_COL_PENDING).setValue('pending');
+    invalidateSheet('_TestScratchLedger_');
+    ok(rh.ok && rh.pendingWritten === false && !!rh.pendingError, 'missing L1 header: txn saved, flag refused loudly: ' + JSON.stringify(rh));
+    ledgerDeleteTxn({ id: rh.id }); ledgerDeleteTxn({ id: rn.id }); ledgerDeleteTxn({ id: ra.id });
+    ok(getLedgerTxns('2026-07').txns.length === 0, 'pending-on-add test rows cleaned up');
 
     var rd = ledgerDeleteTxn({ id: 3 });
     ok(rd.ok, 'delete by id: ' + JSON.stringify(rd));
