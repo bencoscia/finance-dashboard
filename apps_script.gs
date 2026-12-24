@@ -409,7 +409,7 @@ var DAYCARE_FSA_ANNUAL = 24 * 312.50; // $7,500/yr -> $625/mo net benefit
 // This avoids re-scanning every month sheet on every quick refresh.
 
 var CACHE_VERSION      = 'monthly_v3'; // bump when getMonthlyData fields change
-var CARD_CACHE_VERSION = 'cards_v2';   // bump when getCardBalances fields change. v2: pendingCount/pendingTotal per card + checkingPending
+var CARD_CACHE_VERSION = 'cards_v3';   // bump when getCardBalances fields change. v3: daycare (paid/open Fixed Log rows). v2: pendingCount/pendingTotal per card + checkingPending
 var CARD_CACHE_KEY     = CARD_CACHE_VERSION + '_balances';
 var CARD_CACHE_TTL     = 300;          // 5 minutes -- short since balances change often
 
@@ -1825,7 +1825,27 @@ function _computeCardBalances() {
     checkingSource:    checkingSrc,
     checkingPending:   checkingPending,
     history:           balHistory,       // {points:[{date,balance}], from, unplaced} or null
+    daycare:           _daycareRows(readSheet(LEDGER_FIXED), cfg().daycareLastPaid), // {paid,open} or null
   };
+}
+
+// Daycare rows of the Fixed Log, for the Accounts tile: the ledger is the only
+// record of what was paid, the Config schedule only says when payments fall due.
+// Lives in this payload because every Fixed Log write already returns it fresh.
+// Only months from the anchor (Config daycare_last_paid) on. Pure: takes values().
+// Exact name match, so 'Daycare Reimbursement' is never counted as a payment.
+function _daycareRows(rows, anchor) {
+  if (!rows || !rows.length || !_ledgerCutoverOn()) return null;
+  var from = String(anchor || '').slice(0, 7), paid = [], open = [];
+  for (var i = 1; i < rows.length; i++) {
+    var r = rows[i], mk = _lmonth(r[1]), amt = _ln(r[4]);
+    if (String(r[2] || '').trim() !== 'Daycare' || !mk || mk < from || !(amt > 0)) continue;
+    var row = { id: parseInt(r[0], 10), month: mk, amount: amt };
+    if (_lb(r[5])) { row.date = _ldate(r[6]); paid.push(row); } else open.push(row);
+  }
+  var byMonth = function (a, b) { return a.month < b.month ? -1 : a.month > b.month ? 1 : a.id - b.id; };
+  paid.sort(byMonth); open.sort(byMonth);
+  return { paid: paid, open: open };
 }
 
 // -- POST: update seed balance for a card ---------------------

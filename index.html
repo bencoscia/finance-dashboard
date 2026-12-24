@@ -2253,7 +2253,7 @@ function bootDashboard() {
 //     a changed URL can never paint another deployment's data. Never saved in demo.
 //   * While stale, every control in STALE_BLOCKED is inert (decision D1). Quick Add
 //     creates stay enabled: idempotent appends that reference no displayed row.
-var SNAP_KEY = 'fin_snap', SNAP_VERSION = 2, SNAP_MAX_AGE_MS = 7 * 86400000;
+var SNAP_KEY = 'fin_snap', SNAP_VERSION = 3, SNAP_MAX_AGE_MS = 7 * 86400000;
 var _stale = false, _staleSince = 0;
 
 function _snapFp(u){
@@ -2315,7 +2315,7 @@ function staleFailed(msg){
 // dispatcher; the same map generates the dimming CSS, so the two can't drift.
 var STALE_BLOCKED = {
   editRow:1, delRow:1, showSplitModal:1, splitFromAddRow:1, submitSplit:1, drawerEditTxn:1, drawerEditDate:1,
-  togglePaid:1, editFixedName:1, editFixedCost:1, editFixedDate:1, toggleRowPending:1,
+  togglePaid:1, dcSetPaid:1, editFixedName:1, editFixedCost:1, editFixedDate:1, toggleRowPending:1,
   editVarEntry:1, saveVarEdit:1, delVarEntry:1,
   voidCard:1,
   reimburseHsa:1, submitHsaReimburse:1, approveHsa:1, editHsa:1, submitHsaEdit:1, deleteHsa:1
@@ -2860,6 +2860,9 @@ function renderVsTypical(monthly){
 // ── Accounts: Daycare tile ───────────────────────────────────
 // Next payment (each covers 4 open weeks) as a tile, ordered and coloured with
 // the cards by days to due (_urgClass). Returns its urgency.
+// "Next" = the first scheduled payment the Fixed Log has not settled (dcSettle),
+// so checking Daycare off on Recurring clears it here, and an unpaid one stays up
+// as overdue. A backend without cardBalances.daycare falls back to dates alone.
 function renderDaycareTile(el){
   if(!el) return null;
   // Compare calendar days, not instants: schedule Fridays are built by adding
@@ -2867,18 +2870,20 @@ function renderDaycareTile(el){
   // and an instant compare against noon drops the payment on its own due day.
   var today=dcDay(new Date());
   var rows=daycareSchedule();
+  var led=allData && allData.cardBalances && allData.cardBalances.daycare || null;
+  if(led) dcSettle(rows, led.paid);
   var nextPay=null, nextIdx=-1, closedBefore=[];
   for(var i=0;i<rows.length;i++){
     var r=rows[i];
-    if(dcDay(r.friday) < today) continue;
-    if(r.skipped){ if(!nextPay) closedBefore.push(r); continue; }
+    if(r.skipped){ if(!nextPay && dcDay(r.friday)>=today) closedBefore.push(r); continue; }
+    if(led ? r.settled : dcDay(r.friday) < today) continue;
     nextPay=r; nextIdx=i; break;
   }
   var md={month:'short',day:'numeric'};
   var urg, kpi, alert='';
   if(nextPay){
     var days=Math.round((dcDay(nextPay.friday)-today)/86400000);
-    var chip=days<=0?'due today':days===1?'due tomorrow':'due in '+days+' days';
+    var chip=days<0?'overdue '+(-days)+'d':days===0?'due today':days===1?'due tomorrow':'due in '+days+' days';
     urg={ group:0, days:days, cls:_urgClass(days), chip:chip };
     kpi='<div class="acct-kpi primary"><span class="acct-kpi-lbl">Next payment</span>'+
         '<span class="acct-kpi-val">'+fmt(DC_AMOUNT,2)+'</span>'+
@@ -2890,10 +2895,41 @@ function renderDaycareTile(el){
       alert+='<div class="acct-alert">\u25c7 Moved up from '+nextPay.nominal.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})+' (daycare closed)</div>';
     if(closedBefore.length)
       alert+='<div class="acct-alert muted">◇ Closed week of '+closedBefore[0].monday.toLocaleDateString('en-US',md)+' (no payment)</div>';
+    if(led && days<0)
+      alert+='<div class="acct-alert" style="color:var(--urg-red);font-weight:600">\u26a0 Not checked off. If you paid it, mark it paid.</div>';
   } else {
     urg={ group:1, days:Infinity, cls:'', chip:'none scheduled' };
     kpi='<div class="acct-kpi"><span class="acct-kpi-lbl">Next payment</span><span class="acct-kpi-val" style="color:var(--faint)">—</span>'+
         '<span class="acct-kpi-sub">no upcoming payments in schedule</span></div>';
+  }
+  // Check-off: acts on the due month's own Fixed Log row, the same row and the
+  // same write as the Recurring checkbox.
+  var payBtn='', undoBtn='';
+  if(led && nextPay){
+    var mk=localDateStr(nextPay.friday).slice(0,7);
+    var mName=nextPay.friday.toLocaleDateString('en-US',{month:'long'});
+    var openRow=led.open.filter(function(o){ return o.month===mk; })[0];
+    if(openRow){
+      payBtn='<button class="acct-pay-btn" data-action="dcSetPaid" data-args="'+openRow.id+',1"'+(_dcSaving?' disabled':'')+
+        ' title="Check off Daycare in '+mName+'\u2019s recurring expenses, dated today">'+
+        (_dcSaving?'Saving\u2026':'\u2713 Mark paid '+fmt(openRow.amount,2))+'</button> ';
+      if(Math.abs(openRow.amount-DC_AMOUNT)>=0.01)
+        alert+='<div class="acct-alert">\u26a0 '+mName+'\u2019s row says '+fmt(openRow.amount,2)+', not '+fmt(DC_AMOUNT,2)+'. Fix it on Recurring first.</div>';
+    } else if(days<7){
+      alert+='<div class="acct-alert">\u26a0 No unpaid Daycare row in '+mName+'. '+
+        (led.paid.some(function(p){ return p.month===mk; })
+          ? 'Second payment this month: add it to that row\u2019s amount on Recurring.'
+          : 'Add the month or the row on Recurring.')+'</div>';
+    }
+  }
+  var lastPaid=led && led.paid.length ? led.paid[led.paid.length-1] : null;
+  if(lastPaid && lastPaid.date){
+    alert+='<div class="acct-foot">\u2713 Last paid '+fmt(lastPaid.amount,2)+' on '+
+      new Date(lastPaid.date+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})+'</div>';
+    // Undo a mistaken tap; older payments are changed on Recurring.
+    if(Math.abs(today-dcDay(new Date(lastPaid.date+'T12:00:00')))<=3.5*86400000)
+      undoBtn='<button class="acct-void-btn" data-action="dcSetPaid" data-args="'+lastPaid.id+',0"'+(_dcSaving?' disabled':'')+
+        ' title="Mark the last Daycare payment unpaid">Undo paid</button>';
   }
   el.className='acct-card'+(urg.cls?' '+urg.cls:'');
   el.innerHTML=
@@ -2901,8 +2937,8 @@ function renderDaycareTile(el){
     '<span class="acct-card-type urg-chip">'+esc(urg.chip)+'</span></div>'+
     '<div class="acct-kpis'+(nextPay?'':' one')+'">'+kpi+'</div>'+alert+
     (DC_SCHEDULE_VISIBLE ? dcScheduleHtml(rows, nextIdx, today) : '')+
-    '<div class="acct-btn-row"><button class="acct-pay-btn" data-action="toggleDcSchedule" aria-expanded="'+DC_SCHEDULE_VISIBLE+'">'+
-    (DC_SCHEDULE_VISIBLE?'Hide schedule ▲':'Schedule ▼')+'</button></div>';
+    '<div class="acct-btn-row">'+payBtn+'<button class="acct-pay-btn" data-action="toggleDcSchedule" aria-expanded="'+DC_SCHEDULE_VISIBLE+'">'+
+    (DC_SCHEDULE_VISIBLE?'Hide schedule ▲':'Schedule ▼')+'</button>'+undoBtn+'</div>';
   return urg;
 }
 
@@ -7278,7 +7314,7 @@ function daycareSchedule(){
   var rows = [];
   var friday = new Date(DC_LAST_PAID+'T12:00:00');
 
-  for(var iter=0; iter<14; iter++){
+  for(var iter=0; iter<40; iter++){   // ~3 years past the anchor; the tile goes blank when this runs out
     var monday = new Date(friday.getTime() + 3*DAYS);
     // If the very next week is closed, no payment is due for it --
     // surface it and start coverage at the following open week.
@@ -7308,12 +7344,62 @@ function daycareSchedule(){
       }
     }
     friday = new Date(m.getTime() + 4*DAYS); // Friday before the next uncovered Monday
-    if(friday.getFullYear() > 2027) break;
   }
   // A pay day moved early can land before a closed week that was pushed first
   // (Thu Dec 24 vs closed wk of Dec 28): keep the list in date order.
   rows.sort(function(a, b){ return a.friday - b.friday; });
   return rows;
+}
+
+// Match ledger payments to scheduled ones, oldest first. The schedule's first row
+// is the anchor (DC_LAST_PAID), settled by definition; k payments since then
+// settle the next k rows (row.settled = true). Order, not date
+// proximity, because real payments land days early or late. A row holding a
+// multiple of DC_AMOUNT is that many payments (Oct 2026: 4,760 = Oct 2 + Oct 30).
+// Payments are 4+ weeks apart, so anything within 14 days of DC_LAST_PAID IS the anchor (it may have been
+// logged a few days late). Paid rows with no date go by their month.
+function dcSettle(rows, paid){
+  var cut=new Date(DC_LAST_PAID+'T12:00:00'); cut.setDate(cut.getDate()+14);
+  var cutStr=localDateStr(cut), n=1;
+  (paid||[]).forEach(function(p){
+    if(p.date ? p.date<=cutStr : p.month<=DC_LAST_PAID.slice(0,7)) return;
+    n+=Math.max(1, Math.round(p.amount/DC_AMOUNT));
+  });
+  rows.forEach(function(r){ if(!r.skipped && n>0){ r.settled=true; n--; } });
+  return rows;
+}
+
+// Tile check-off / undo. Same write as togglePaid on Recurring.
+var _dcSaving=false;
+async function dcSetPaid(id, on){
+  if(_dcSaving || isDemo || !SCRIPT_URL) return;
+  var date=on?localToday():'';
+  _dcSaving=true; renderDaycareTile($('acct-dc-tile'));
+  try {
+    var res=await apiPost(SCRIPT_URL,{action:'ledgerUpdateFixed', idemKey:genIdemKey('dc'), id:id, paid:!!on, paid_date:date});
+    _dcSaving=false;
+    // Keep an already loaded Recurring tab in step.
+    (fixedData.fixed||[]).forEach(function(f,i){
+      if(f.id!==id) return;
+      fixedData.fixed[i]=Object.assign({},f,{paid:!!on,paidDate:date});
+      if($('fxr-'+i)){ updateFxRow(i); updateFxProgress(); }
+    });
+    // Move the row locally first, so the tile is right even if the refresh is slow.
+    var led=allData && allData.cardBalances && allData.cardBalances.daycare;
+    if(led){
+      var from=on?led.open:led.paid, to=on?led.paid:led.open;
+      for(var k=0;k<from.length;k++) if(from[k].id===id){
+        var row=from.splice(k,1)[0]; row.date=date; to.push(row); break;
+      }
+      [led.paid, led.open].forEach(function(a){ a.sort(function(x,y){ return x.month<y.month?-1:x.month>y.month?1:x.id-y.id; }); });
+    }
+    loadAccounts();
+    showBanner(on?'Daycare marked paid':'Daycare marked unpaid','ok');
+    afterWrite(res,'dcSetPaid');
+  } catch(e){
+    _dcSaving=false; renderDaycareTile($('acct-dc-tile'));
+    showBanner('Failed to save: '+e.message,'err');
+  }
 }
 
 function dcDay(d){ var x=new Date(d); x.setHours(0,0,0,0); return x; }
@@ -7338,7 +7424,7 @@ function dcScheduleHtml(rows, nextIdx, today){
   var h='', start=nextIdx<0?rows.length:Math.max(0, nextIdx-1), shown=0;
   rows.forEach(function(s, i){
     if(i<start || shown>=6) return; shown++;
-    var isPast=dcDay(s.friday)<today && !s.skipped;
+    var isPast=!s.skipped && i!==nextIdx && (s.settled || dcDay(s.friday)<today);
     var isNext=i===nextIdx;
     var fStr=s.friday.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
     var mStr=s.monday.toLocaleDateString('en-US',{month:'short',day:'numeric'});
@@ -7347,7 +7433,7 @@ function dcScheduleHtml(rows, nextIdx, today){
       ? '<span class="dc-pay-date">wk of '+mStr+'</span><span class="dc-pay-covers">closed — no payment</span>'
       : '<span class="dc-pay-date">'+fStr+'</span><span class="dc-pay-covers">covers Mon '+mStr+
         (s.nominal ? ' · moved from '+s.nominal.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}) : '')+'</span>'+
-        (isNext?'<span class="dc-pay-badge">next</span>':'');
+        (s.settled?'<span class="dc-pay-covers">\u2713 paid</span>':isNext?'<span class="dc-pay-badge">next</span>':'');
     h+='<div class="dc-pay-row '+cls+'"><div class="dc-pay-dot"></div>'+label+'</div>';
   });
   return '<div class="dc-schedule-rows in-tile">'+(h||'<div class="tw-stat-sub">No upcoming payments.</div>')+'</div>';
