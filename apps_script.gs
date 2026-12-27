@@ -184,6 +184,7 @@ function dispatch(payload) {
     else if (action === 'ledgerSetTags')        return _withIdem(payload, function(){ return ledgerSetTags(payload); }); // display data; no balance impact
     else if (action === 'ledgerSetPending')     { var r = _withIdem(payload, function(){ return ledgerSetPending(payload); });     invalidateCardBalanceCache(); return r; } // tiles carry pending counts
     else if (action === 'ledgerSetTxnDate')     { var r = _withIdem(payload, function(){ return ledgerSetTxnDate(payload); });     invalidateCardBalanceCache(); return r; } // moves statement split
+    else if (action === 'setCheckingHolds')     { var r = _withIdem(payload, function(){ return setCheckingHolds(payload); });     invalidateCardBalanceCache(); return r; } // plan.gs: set-asides on the Free to spend tile
     else if (action === 'addEquityGrant')       return _withIdem(payload, function(){ return addEquityGrant(payload); }); // invalidates net-worth cache internally
     else return { error: 'Unknown action: ' + action };
   } catch(err) {
@@ -272,6 +273,7 @@ function doPost(e) {
     else if (p.action === 'ledgerSetTags')        data = _withIdem(p, function(){ return ledgerSetTags(p); });
     else if (p.action === 'ledgerSetPending')     data = _withIdem(p, function(){ return ledgerSetPending(p); }); // was missing: client calls it (pending toggle + migrateLocalPending)
     else if (p.action === 'ledgerSetTxnDate')     data = _withIdem(p, function(){ return ledgerSetTxnDate(p); }); // drawer date edit; invalidates ledger cache internally
+    else if (p.action === 'setCheckingHolds')     data = _withIdem(p, function(){ return setCheckingHolds(p); }); // plan.gs; clears the config cache internally
     else if (p.action === 'addEquityGrant')       data = _withIdem(p, function(){ return addEquityGrant(p); }); // invalidates net-worth cache internally
     else data = { error: 'Unknown POST action: ' + p.action };
     // Invalidate caches for the affected month and card balances
@@ -285,7 +287,8 @@ function doPost(e) {
       'ledgerAddFixed','ledgerUpdateFixed',
       'ledgerSeedFixedMonth','ledgerAddIncome', // move the checking balance
       'ledgerSetPending',                       // cardBalances carries pending counts
-      'ledgerSetTxnDate'];                      // date moves charges across a statement close
+      'ledgerSetTxnDate',                       // date moves charges across a statement close
+      'setCheckingHolds'];                      // no balance moves, but cardBalances.plan does
     if (BALANCE_ACTIONS.indexOf(p.action) >= 0) {
       invalidateCardBalanceCache();
       // UX_SPEC 1B: the write returns the new truth. Attached HERE -- after _withIdem

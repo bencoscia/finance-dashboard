@@ -535,7 +535,20 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .dc-pay-row.skipped .dc-pay-dot{background:var(--green)}
 /* Free to spend tile (plan.gs). State is in the words; the outline repeats it. */
 .acct-cards-grid.plan-open{align-items:start} /* neighbours keep their own height while the timeline is open */
-.plan-hold{font-size:13px;color:var(--text);margin:2px 0 0}
+.plan-hold{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:var(--text);margin:2px 0 0}
+.plan-hold>span{min-width:0}
+.plan-edit{position:relative;flex:none;font-family:var(--mono);font-size:12px;padding:5px 12px;background:transparent;border:1px solid var(--border2);border-radius:6px;color:var(--text);cursor:pointer}
+.plan-edit::after{content:'';position:absolute;inset:-7px -6px} /* 40px+ tap target */
+.plan-edit:hover{background:var(--surface2)}
+.hold-row{display:grid;grid-template-columns:minmax(0,1fr) 92px 38px;gap:6px;align-items:center;margin-bottom:8px}
+.hold-row.hd{margin-bottom:4px;font-family:var(--mono);font-size:10px;font-weight:500;color:var(--faint);text-transform:uppercase;letter-spacing:.06em}
+.hold-row input{width:100%;min-width:0;min-height:42px;font-family:var(--sans);font-size:14px;font-variant-numeric:tabular-nums;padding:8px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface2);color:var(--text);outline:none}
+.hold-row input:focus{border-color:var(--blue-lt)}
+.hold-row input[type=number]{text-align:right;-moz-appearance:textfield;appearance:textfield}
+.hold-row input[type=number]::-webkit-inner-spin-button{display:none}
+.hold-del{height:42px;border:1px solid var(--border2);border-radius:var(--r);background:transparent;color:var(--muted);font-size:14px;cursor:pointer}
+.hold-del:hover{color:var(--text);background:var(--surface2)}
+.hold-sum{font-size:13px;line-height:1.5;color:var(--text);margin-top:14px;min-height:20px}
 .plan-old .acct-kpi-val{color:var(--faint);font-style:italic}
 .plan-svg{display:block;width:100%;height:auto;margin:14px 0 2px}
 .plan-svg text{font-family:var(--mono);font-size:10px;fill:var(--muted)}
@@ -1546,6 +1559,23 @@ tr:hover .racts,tr.editing .racts{opacity:1}
   </div>
 </div>
 
+<!-- SET-ASIDES (Free to spend tile) -->
+<div id="holds-modal-backdrop" class="pay-modal-backdrop" style="display:none" data-dismiss="hideHolds">
+  <div class="pay-modal">
+    <h3>Set aside</h3>
+    <div class="pay-modal-sub">Money in checking that is already promised. It comes off Free to spend right away. Remove a line once you have logged its payment.</div>
+    <div class="hold-row hd"><span>What for</span><span>Amount</span><span></span></div>
+    <div id="holds-rows"></div>
+    <button class="plan-edit" data-action="holdsAdd">+ Add another</button>
+    <div class="hold-sum" id="holds-sum" aria-live="polite"></div>
+    <div class="pay-modal-err" id="holds-err"></div>
+    <div class="pay-modal-btns">
+      <button class="btn-primary" id="holds-save-btn" data-action="submitHolds">Save</button>
+      <button class="btn-cancel" data-action="hideHolds">Cancel</button>
+    </div>
+  </div>
+</div>
+
 <!-- CHECKING ENTRY MODAL -->
 <div id="chk-modal-backdrop" class="pay-modal-backdrop" style="display:none" data-dismiss="hideChkModal">
   <div class="pay-modal">
@@ -1826,6 +1856,11 @@ function initEventListeners(){
   on('card-drawer-backdrop',closeCardDrawer);
   on('chk-modal-backdrop',  function(e){ if(e.target===this) hideChkModal(); });
   on('pay-modal-backdrop',  function(e){ if(e.target===this) hidePayModal(); });
+  on('holds-modal-backdrop',function(e){ if(e.target===this) hideHolds(); });
+  if($('holds-rows')){
+    $('holds-rows').oninput   = holdsPreview;
+    $('holds-rows').onkeydown = function(e){ if(e.key==='Enter' && e.target.tagName==='INPUT'){ e.preventDefault(); submitHolds(); } };
+  }
   if($('pay-presets')) $('pay-presets').onchange = payPresetChange;  // property closures (Invariant 2)
   if($('pay-amount'))  $('pay-amount').oninput   = payAmountInput;
   on('split-modal-backdrop',function(e){ if(e.target===this) hideSplitModal(); });
@@ -1926,6 +1961,11 @@ function initEventListeners(){
     'logCreditSnapshot':  logCreditSnapshot,
     'toggleDcSchedule':   toggleDcSchedule,
     'togglePlan':         function(){ togglePlan(); },
+    'showHolds':          function(){ showHolds(); },
+    'hideHolds':          function(){ hideHolds(); },
+    'holdsAdd':           function(){ holdsAddRow().querySelector('input').focus(); },
+    'holdsDel':           function(e){ var r=e.target.closest('.hold-row'); if(r) r.parentNode.removeChild(r); holdsPreview(); },
+    'submitHolds':        function(){ submitHolds(); },
     'reimburseHsa':       function(e){ var el=e.target.closest('[data-action]'); showHsaModal(el.dataset.id); },
     'editHsa':            function(e){ var el=e.target.closest('[data-action]'); showHsaEditModal(el.dataset.id); },
     'approveHsa':         function(e){ var el=e.target.closest('[data-action]'); approveHsa(el.dataset.id); },
@@ -1988,6 +2028,7 @@ function initEventListeners(){
     hideSplitModal();
     hideChkModal();
     hidePayModal();
+    hideHolds();
     hideEqAdd();
     closeCardDrawer();
     closeMoreSheet();
@@ -2337,7 +2378,7 @@ var STALE_BLOCKED = {
   editRow:1, delRow:1, showSplitModal:1, splitFromAddRow:1, submitSplit:1, drawerEditTxn:1, drawerEditDate:1,
   togglePaid:1, dcSetPaid:1, editFixedName:1, editFixedCost:1, editFixedDate:1, toggleRowPending:1,
   editVarEntry:1, saveVarEdit:1, delVarEntry:1,
-  voidCard:1,
+  voidCard:1, showHolds:1, submitHolds:1,
   reimburseHsa:1, submitHsaReimburse:1, approveHsa:1, editHsa:1, submitHsaEdit:1, deleteHsa:1
 };
 var _staleStyleDone = false;
@@ -3008,8 +3049,10 @@ function renderPlanTile(el){
       '<span class="acct-kpi-sub">'+lowTxt(p.next.low)+'</span></div>' : '')+
   '</div>';
   var info = '';
-  if(p.holds.length)
-    info += '<div class="plan-hold">\u25c7 Set aside: '+p.holds.map(function(h){ return esc(h.name)+' '+fmt(h.amount); }).join(', ')+'</div>';
+  info += '<div class="plan-hold"><span>\u25c7 '+(p.holds.length
+      ? 'Set aside: '+p.holds.map(function(h){ return esc(h.name)+' '+fmt(h.amount, h.amount%1?2:0); }).join(', ')
+      : 'Nothing set aside')+'</span>'+
+    '<button class="plan-edit" data-action="showHolds" aria-label="Edit set-asides">'+(p.holds.length?'Edit':'+ Add')+'</button></div>';
   if(p.state==='short')
     info += '<div class="acct-alert" style="color:var(--urg-red);font-weight:600">\u26a0 Required bills take checking to '+fmt(p.low.balance)+' '+on(p.low.date)+', '+fmt(-p.free)+' under your '+fmt(p.floor)+' floor</div>';
   else if(p.state==='optional')
@@ -3020,6 +3063,81 @@ function renderPlanTile(el){
     '<div class="acct-btn-row"><button class="acct-pay-btn" data-action="togglePlan" aria-expanded="'+PLAN_OPEN+'">'+
     (PLAN_OPEN ? 'Hide timeline \u25b2' : 'Timeline \u25bc')+'</button></div>';
   return true;
+}
+// ── Set-aside editor (tile "Edit") ──
+// Edits the whole list and saves it to Config checking_holds in one write; the fresh
+// envelope redraws the tile. A modal, not fields inside the tile: any other save
+// redraws the tile and would wipe half-typed input.
+var _holdsWas = [];        // the list it opened with; the server refuses if the Sheet has moved on
+var _holdsSaving = false;
+function _planNow(){ return allData && allData.cardBalances && allData.cardBalances.plan; }
+function holdsAddRow(h){
+  var row=document.createElement('div'); row.className='hold-row';
+  row.innerHTML='<input type="text" data-h="name" maxlength="60" placeholder="e.g. Roof deposit" aria-label="What for" enterkeyhint="done">'+
+    '<input type="number" data-h="amount" step="0.01" min="0" inputmode="decimal" placeholder="0" aria-label="Amount" enterkeyhint="done">'+
+    '<button class="hold-del" data-action="holdsDel" aria-label="Remove this line" title="Remove">\u2715</button>';
+  if(h){ row.children[0].value=h.name; row.children[1].value=h.amount; }
+  $('holds-rows').appendChild(row);
+  return row;
+}
+function showHolds(){
+  var p=_planNow(); if(!p || !p.holds) return;
+  _holdsWas=p.holds.map(function(h){ return {name:h.name, amount:h.amount}; });
+  $('holds-rows').innerHTML=''; $('holds-err').textContent='';
+  p.holds.forEach(holdsAddRow);
+  if(!p.holds.length) holdsAddRow();
+  _holdsBusy(false); holdsPreview();
+  teleportModal('holds-modal-backdrop');
+  $('holds-modal-backdrop').style.display='flex';
+  // Straight to the amount, the usual edit; the name first on an empty list.
+  var f=$('holds-rows').querySelector(p.holds.length?'[data-h=amount]':'[data-h=name]');
+  f.focus(); if(p.holds.length) f.select();
+}
+function hideHolds(){ $('holds-modal-backdrop').style.display='none'; }
+function _holdsBusy(on){
+  _holdsSaving=on;
+  $('holds-save-btn').disabled=on; $('holds-save-btn').textContent=on?'Saving\u2026':'Save';
+}
+function holdsRead(){   // {list, error}; lines left completely blank are ignored
+  var out={list:[], error:''};
+  $('holds-rows').querySelectorAll('.hold-row').forEach(function(r){
+    var name=r.children[0].value.trim(), raw=r.children[1].value.trim(), amt=Math.round(parseFloat(raw)*100)/100;
+    if(!name && !raw && !r.children[1].validity.badInput) return;
+    if(!out.error){
+      if(!name) out.error='Say what the '+(amt>0?fmt(amt,amt%1?2:0):'amount')+' is for.';
+      else if(name.indexOf(';')>=0) out.error='Leave the semicolon out of \u201c'+name+'\u201d.';
+      else if(!(amt>0)) out.error='Enter an amount above $0 for \u201c'+name+'\u201d, or remove the line.';
+    }
+    out.list.push({name:name, amount:amt>0?amt:0});
+  });
+  return out;
+}
+// A set-aside lowers every projected balance by the same amount, so the effect on
+// Free now is exact here; the saved figure still comes from the server.
+function holdsPreview(){
+  var p=_planNow(); if(!p || !p.holds) return;
+  function sum(l){ return l.reduce(function(s,h){ return s+h.amount; },0); }
+  var now=sum(holdsRead().list), free=Math.round((p.free+sum(_holdsWas)-now)*100)/100;
+  $('holds-sum').textContent='Total set aside '+fmt(now, now%1?2:0)+'. Free now '+
+    (free===p.free ? 'stays '+fmt(p.free) : 'goes from '+fmt(p.free)+' to '+fmt(free))+'.';
+}
+async function submitHolds(){
+  if(_holdsSaving) return;
+  var r=holdsRead();
+  $('holds-err').textContent=r.error; if(r.error) return;
+  if(isDemo || !SCRIPT_URL){ hideHolds(); showBanner('Demo mode \u2014 set-asides not saved','ok'); return; }
+  if(staleBlocks('saving set-asides')) return;
+  _holdsBusy(true);
+  try {
+    var res=await apiPost(SCRIPT_URL,{action:'setCheckingHolds', idemKey:genIdemKey('holds'), holds:r.list, was:_holdsWas});
+    hideHolds();
+    showBanner(r.list.length?'Set-asides saved':'Set-asides cleared','ok');
+    afterWrite(res,'holds');
+  } catch(e){
+    $('holds-err').textContent=/Unknown POST action/.test(e.message)
+      ? 'Not saved: the backend is older than this page. Paste plan.gs and apps_script.gs, then redeploy.'
+      : 'Not saved: '+e.message;
+  } finally { _holdsBusy(false); }
 }
 // The low point worth marking: the lowest one ahead (today's own balance is already the headline).
 function _planLowAhead(p){ return p.low.date===p.asOf && p.next ? p.next.low : p.low; }

@@ -13,6 +13,7 @@
 //   _planTimeline(inp, today)  pure: every rule lives below it. No sheet, no
 //                              cfg(), no argument-less new Date().
 //   _planInputs(cb, ...)       the only impure part: gathers rows and config.
+//   setCheckingHolds(p)        the one write: the tile's set-aside editor -> Config.
 //   _planAttach(cb, ...)       try/catch wrapper used by _computeCardBalances. A
 //                              planner failure becomes plan:{error}; it can never
 //                              blank the card tiles.
@@ -93,6 +94,27 @@ function _planParseHolds(v) {
     else bad = part;
   });
   return bad ? { error: 'Config checking_holds: can\'t read "' + bad + '"' } : { holds: holds };
+}
+// The list -> the one-cell text above. Round-tripped through the parser, so the tile
+// can never store something the planner would reject or read differently.
+function _planFormatHolds(list) {
+  if (!Array.isArray(list)) return { error: 'No set-aside list received.' };
+  var bad = '', holds = list.map(function (h) {
+    var name = String((h && h.name) || '').trim(), amt = _plR(_ln(h && h.amount) || 0);
+    if (bad) return null;
+    if (!name) bad = 'Each set-aside needs a name.';
+    else if (name.length > 60 || /[;\r\n]/.test(name) || /^[=+\-@']/.test(name)) bad = 'Use a shorter, plain name (no semicolon) for "' + name.slice(0, 60) + '".';
+    else if (!(amt > 0)) bad = 'Enter an amount above $0 for "' + name + '", or remove it.';
+    return { name: name, amount: amt };
+  });
+  if (bad) return { error: bad };
+  var text = holds.map(function (h) { return h.name + ': ' + (h.amount % 1 ? h.amount.toFixed(2) : String(h.amount)); }).join('; ');
+  var back = _planParseHolds(text);
+  if (back.error || _planHoldsKey(back.holds) !== _planHoldsKey(holds)) return { error: 'Could not store that set-aside. Try a simpler name.' };
+  return { text: text, holds: holds };
+}
+function _planHoldsKey(list) { // for "is this the same list?"
+  return JSON.stringify((list || []).map(function (h) { return [String((h && h.name) || '').trim(), _plR(_ln(h && h.amount) || 0)]; }));
 }
 function _planParseNames(v) {
   return String(v == null ? '' : v).split(';').map(function (s) { return s.trim(); }).filter(String);
@@ -397,6 +419,33 @@ function _planAttach(cb, ctMeta, cardEvents) {
   catch (e) { return { error: String((e && e.message) || e) }; }
 }
 
+// -- WRITE: setCheckingHolds -- the set-aside editor on the tile ----------------------
+// Rewrites Config checking_holds with the whole list (p.holds). p.was = the list the
+// editor opened with: if the cell no longer matches it (another device, a hand edit),
+// refuse instead of overwriting. Absolute value, so a retry can't apply twice.
+function setCheckingHolds(p) {
+  var next = _planFormatHolds(p.holds);
+  if (next.error) return next;
+  return _ledgerWithLock(function () {
+    var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG_SHEET);
+    if (!sheet) return { error: 'Sheet not found: ' + CONFIG_SHEET };
+    var rows = sheet.getDataRange().getValues(), row = 0, cell = '';
+    for (var i = 0; i < rows.length; i++) // a repeated key: the last one wins, as in cfg()
+      if (String(rows[i][0] || '').trim().toLowerCase() === 'checking_holds') { row = i + 1; cell = rows[i][1]; }
+    var cur = _planParseHolds(cell);
+    if (cur.error) return { error: cur.error + '. Fix it in the Sheet first.' };
+    if (_planHoldsKey(cur.holds) !== _planHoldsKey(next.holds)) {
+      if (_planHoldsKey(cur.holds) !== _planHoldsKey(p.was))
+        return { error: 'The set-asides changed somewhere else since this page loaded. Refresh, then edit again.' };
+      if (!row) { row = sheet.getLastRow() + 1; sheet.getRange(row, 1).setValue('checking_holds'); }
+      sheet.getRange(row, 2).setNumberFormat('@').setValue(next.text); // plain text: never a date or formula
+      SpreadsheetApp.flush();
+    }
+    invalidateConfigCache();
+    return { ok: true, holds: next.holds };
+  });
+}
+
 // -- Tests (fast suite; pure, also run under node) ------------------------------------
 function _planTestInput(over) { // smallest valid input; tests override what they need
   var o = { balance: 3000, floor: 1000, paychecks: 'Acme: 6,21', holds: '', netted: [], quarterly: [], income: [], deposits: [],
@@ -429,6 +478,14 @@ function testPlan() {
   assertEqual(_plKey("St. Joe's"), _plKey('St Joes'), 'spelling variants are one source');
   assertEqual(_planParseHolds('Venue: $8,000; Other: 12.50').holds, [{ name: 'Venue', amount: 8000 }, { name: 'Other', amount: 12.5 }], 'holds parse');
   assert(!!T(I({ holds: 'Venue 8000' }), '2026-12-27').setup, 'an unreadable hold shows no number');
+  // set-aside editor: what it writes is what the planner reads
+  assertEqual(_planFormatHolds([{ name: ' Venue ', amount: 8000 }, { name: 'Tires: rear', amount: 12.5 }]).text, 'Venue: 8000; Tires: rear: 12.50', 'holds written as one cell');
+  assertEqual(_planParseHolds('Venue: 8000; Tires: rear: 12.50').holds[1], { name: 'Tires: rear', amount: 12.5 }, 'a colon in a name survives');
+  assertEqual(_planFormatHolds([]).text, '', 'an empty list clears the cell');
+  assert(!!_planFormatHolds([{ name: 'A; B', amount: 5 }]).error, 'a semicolon in a name is refused');
+  assert(!!_planFormatHolds([{ name: '=SUM(A1)', amount: 5 }]).error, 'a formula as a name is refused');
+  assert(!!_planFormatHolds([{ name: 'Venue', amount: 0 }]).error && !!_planFormatHolds([{ name: 'Venue', amount: -5 }]).error, 'zero and negative amounts are refused');
+  assert(!!_planFormatHolds([{ name: '', amount: 5 }]).error && !!_planFormatHolds(undefined).error, 'a missing name or list is refused');
   assert(!!T(I({ floor: null }), '2026-12-27').setup, 'a missing floor shows no number');
   assert(T(I({ paychecks: '' }), '2026-12-27').free === undefined, 'no paychecks -> no free figure');
 

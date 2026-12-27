@@ -56,7 +56,7 @@ dates = the `cards` object just built; daycare amount = Config.
 | `checking_floor` | 1000 | exists; `cfg()` doesn't read it yet |
 | `paychecks` | `Schrodinger: 6,21; St. Joe's: every 14 days from 2026-12-11` | new, required |
 | `planner_netted` | `Student Loans` | new; paid from NHSC/HYSA money |
-| `checking_holds` | `Venue: 8000` | new; delete the entry when the payment is logged |
+| `checking_holds` | `Venue: 8000` | new; edit it from the tile, and remove the line once the payment is logged |
 
 Unreadable or missing `paychecks` or `checking_floor` -> the tile says which key to
 fix and shows **no number**. Window (45 days), holidays and the optional-item names
@@ -120,7 +120,9 @@ then payday bills. This keeps the Dec 24 kind of risk visible.
 **5g. Holds.** Subtracted from the start balance at once, whatever the due date. If
 you log the payment and forget to delete the hold, it is subtracted twice: the
 number goes far too low, the tile lists the hold, and it warns outright when holds
-exceed what's in checking.
+exceed what's in checking. Removing the hold without logging the payment is the worse
+mistake: the number goes too high and nothing warns. Edited from the tile since
+2026-12-27 (`setCheckingHolds`; it refuses if the Sheet changed since the page loaded).
 
 ## 6. Payload
 
