@@ -607,6 +607,12 @@ function testConfigParsing() {
   _applyRawConfig(out8, { 'rsu_refresh_growth': '', 'rsu_refresh_years': 99 });
   assertEqual(out8.rsuRefreshGrowth, null, 'blank growth leaves projection off');
   assertEqual(out8.rsuRefreshYears, 5, 'rsu_refresh_years > 20 rejected');
+
+  // Planner keys (cfg_v10): unset floor stays null (no number), text passes through raw
+  var out9 = _configDefaults();
+  assertEqual([out9.checkingFloor, out9.paychecks, out9.plannerNetted, out9.checkingHolds], [null, '', '', ''], 'planner defaults (off)');
+  _applyRawConfig(out9, { 'checking_floor': '$1,000', 'paychecks': ' Acme: 6,21 ', 'planner_netted': 'Student Loans', 'checking_holds': 'Venue: 8000' });
+  assertEqual([out9.checkingFloor, out9.paychecks, out9.plannerNetted, out9.checkingHolds], [1000, 'Acme: 6,21', 'Student Loans', 'Venue: 8000'], 'planner keys apply');
 }
 
 function testIdempotency() {
@@ -1229,6 +1235,7 @@ function _runTestSuite(includeSlow) {
     step('testMonthCacheTiers', testMonthCacheTiers);
     step('testLedgerCardTotals', testLedgerCardTotals);   // perf.gs (UX_SPEC 2A + tag normaliser)
     step('testFreshEnvelope', testFreshEnvelope);         // perf.gs (UX_SPEC 1B)
+    step('testPlan', testPlan);                           // plan.gs (Free to spend planner)
 
     if (includeSlow) {
       // These scan all month sheets -- slow but thorough

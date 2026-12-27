@@ -622,7 +622,8 @@ function ledgerEnsureQuarterly(p) {
       values.push(newRow); // keep _ledgerNextId correct across loop iterations
       added.push({ id: newId, name: name, amount: lastAmt, source: lastSrc, fromHistory: lastMonth || null });
     }
-    if (added.length) { SpreadsheetApp.flush(); invalidateLedgerCache(); invalidateSheet(LEDGER_FIXED); }
+    // Unpaid rows move no balance, but the planner in cardBalances lists them.
+    if (added.length) { SpreadsheetApp.flush(); invalidateLedgerCache(); invalidateCardBalanceCache(); invalidateSheet(LEDGER_FIXED); }
     return { ok: true, month: mk, added: added, noHistory: noHistory };
   });
 }

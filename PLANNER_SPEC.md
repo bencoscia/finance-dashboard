@@ -1,213 +1,205 @@
-# Paycheck planner -- phased spec (backlog #4)
+# Paycheck planner -- spec v2 (backlog #5)
 
-Written 2026-12-13. Status: spec agreed in principle; Phase 1 not started.
-Read INDEX.md first; this file assumes its invariants.
+**Status: approved and built 2026-12-27** (`plan.gs` + Accounts tile). Replaces the
+2026-12-13 version (in git history). Read INDEX.md first; its invariants apply.
+Live balances are left out because the repo is public; they are in the Backlog tab, #5.
 
 ## 1. What it answers
 
 "How much can I spend today without checking dropping under the floor before the
-money arrives to cover what's due?" Plus: the dated sequence of paychecks and
-bills behind that number, so a tight day (e.g. daycare due the same day a
-paycheck posts) is visible in advance.
+next paychecks arrive?" plus the dated list of paychecks and bills behind that
+number.
 
-## 2. The split (decided 2026-12-13)
+**Definition.** Free to spend = (lowest projected balance from today to the end
+of the window) - floor, after setting aside money already promised, counting
+required bills only and normal card spending. Spending $X today lowers every later
+balance by $X, so the lowest point AHEAD is the limit, not today's balance.
 
-| Piece | Lives in | Why |
+## 2. What approving this decides
+
+| # | Decision | Why |
 |---|---|---|
-| Mechanical timeline: events, running balance, lowest point, free-to-spend | `plan.gs` (backend, pure ES5), served by read action `plan`, shown on the Accounts tab | Arithmetic over Sheet data; one implementation |
-| Judgment: which optional transfer to defer, how far to flex the floor, IRA prior-year coding, the 529 vs NY $10k cap, EF while drawing | `cash-runway` skill | Not mechanical; awkward as UI |
+| A | Headline counts **required bills only**. Optional transfers (IRA, 529, emergency fund, extra loan) are listed below it with what happens if you make them all. | With them included the number is usually far below zero: true, but useless, because you choose which ones to make. |
+| B | Money set aside is its own Config line (`checking_holds`) and comes off **immediately**. | The Dec 13 design had no way to know about a promised payment still sitting in checking, and would overstate free cash by exactly that amount. |
+| C | A card statement that hasn't closed counts as **max(charges so far, typical statement)**. | Charges so far is a floor on the bill, so it makes the headline too high. See 5d. |
+| D | No new endpoint. The plan ships inside `cardBalances`. | See 3. |
+| E | #6, #7, #8 and #11 are built as part of #5. #9, #23 and #33 stay separate. | #5 gives wrong answers without them. |
 
-**Single-implementation rule.** The skill must not re-implement the timeline. It
-runs `plan.gs` (+ `ledger.gs`, `apps_script.gs`, `perf.gs`) under node with
-`SpreadsheetApp` stubbed by the Sheet grid it already pulls, and calls the same
-`ledgerPlan()`. Its Python port of the balance/projection math is retired in
-Phase 1b. Backlog #10 (optional-items panel) therefore stays in the skill; it is
-not a dashboard feature.
+## 3. Architecture (changed)
 
-## 3. Core invariants
+The Dec 13 spec had a new read action `plan`, its own cache, and a refetch after
+every write. Instead: `_computeCardBalances()` attaches `plan` to its result, the
+same way `daycare` was added on 12/24.
 
-1. **No recomputation of existing numbers.** Start balance = `ledgerCheckingBalance()`.
-   Card amounts = `_cardStatementBalances` (`remaining`, `dueDate`). Daycare
-   amount = Config `daycare_amount`. The planner adds dates and a running sum,
-   nothing else.
-2. **One pure core.** `_planTimeline(inputs, today)` takes plain arrays/objects
-   (no `SpreadsheetApp`, no `cfg()`, no `new Date()` without `today`) and returns
-   the result object (section 6). `ledgerPlan()` is the only impure wrapper.
-3. **Conservative by construction.** Same-day order is outflows before inflows.
-   Paycheck amount = minimum of that stream's last 4 regular deposits. An
-   expected paycheck whose date has passed without a logged deposit is NOT
-   counted (flagged instead). Unknowns are labelled, never silently zero.
-4. **Estimates look like estimates.** Every forecast row carries
-   `status: 'est'` and renders with `~`, an `est.` tag and a dashed edge. Never
-   hue alone (Invariant 5).
-5. **Only checking moves.** Fixed Log rows whose `source` is a card hit that
-   card, not checking; they reach checking only through the card's statement.
-   The planner includes Fixed Log rows with `source = Checking` only.
+- That function has already read Txns, Fixed Log, Income Log, Card Payments and
+  Card Trackers, so the planner adds **no sheet reads and no request**.
+- `all`, `cardBalances` and the `fresh` envelope all carry it, so the tile is
+  right after every save with no refetch (Invariant 8 holds as is).
+- One cache and one invalidation path, not two that can disagree.
 
-## 4. Events (inputs -> timeline rows)
+New file `plan.gs` (ES5, ASCII):
 
-Window: today .. today + `plan_days` (Config, default 45).
+- `_planTimeline(inputs, today)` -- **pure**: no SpreadsheetApp, no `cfg()`, no
+  argument-less `new Date()`. All rules live here.
+- `_planInputs(cb, today)` -- the only impure part: gathers rows and config.
+- `_planAttach(cb)` -- try/catch wrapper. A planner failure becomes
+  `plan: {error}`. It can never blank the card tiles.
+- `testPlan()` -- pure, runs in the editor and under node.
 
-### 4a. Start
-`{date: today, kind: 'start', amount: balance}` from `ledgerCheckingBalance()`.
-Note: that balance already includes future-dated logged rows (same as the tile).
+**Reuse, never recompute:** start = `ledgerCheckingBalance()`; card amounts and due
+dates = the `cards` object just built; daycare amount = Config.
 
-### 4b. Paychecks (#8)
-Defined explicitly in Config `paychecks` (one cell, same style as
-`quarterly_expenses`), not inferred:
+## 4. Config (Sheet)
 
-    Schrodinger: 6,21; St. Joe's: every 14 days from 2026-12-11
+| Key | Value | Notes |
+|---|---|---|
+| `checking_floor` | 1000 | exists; `cfg()` doesn't read it yet |
+| `paychecks` | `Schrodinger: 6,21; St. Joe's: every 14 days from 2026-12-11` | new, required |
+| `planner_netted` | `Student Loans` | new; paid from NHSC/HYSA money |
+| `checking_holds` | `Venue: 8000` | new; delete the entry when the payment is logged |
 
-- Source match: normalise to `[a-z]` only, so `St. Joe's` / `St Joe's` / `St Joes`
-  all match (all three spellings exist in Income Log).
-- Shift: a date on a weekend or holiday moves to the previous business day.
-  Built-in holidays: Jan 1, Jun 19, Jul 4, Thanksgiving, Dec 25; Config
-  `pay_holidays` adds dates. Evidence: Schrodinger paid Thu 2026-06-18 (Jun 19)
-  and Fri 2026-12-04 (Dec 6 = Sun); St. Joe's Fri 2026-12-25 -> Thu 12-24.
-- Amount: min of the stream's last 4 deposits (today: Schrodinger 4,176.65,
-  St. Joe's 2,115.52). Min ignores bonuses (Schrodinger Feb 27 2026 11,636.60;
-  St. Joe's Oct 30 2026 5,263.42) without needing a flag.
-- Confirmed: an Income Log row from the stream within +/-4 days of the expected
-  date means the money is already in the balance -> drop the forecast. (Real
-  misses: Schrodinger paid 2026-07-03 for an expected Jul 6.)
-- Overdue: expected date <= today, no row -> not counted, warning
-  "St. Joe's pay expected Dec 24, not logged".
-- Not streams: STAR Credit, NHSC, The Hartford, FSA reimbursement. Anything not
-  listed in `paychecks` is never forecast. This covers the planner half of old
-  #17; the TTM-average half stays a small known error (~$47/mo to Sep 2027).
+Unreadable or missing `paychecks` or `checking_floor` -> the tile says which key to
+fix and shows **no number**. Window (45 days), holidays and the optional-item names
+are constants in `plan.gs`, not Config keys, until one needs changing.
 
-### 4c. Fixed bills (#6)
-- Unpaid Fixed Log rows, `source = Checking`, for the current month and every
-  opened month inside the window.
-- Due date = median day-of-month of that name's last 6 `paid_date`s, clamped to
-  the month; < 2 history points -> placed on the 1st of its month, tagged
-  "due day unknown".
-- Months inside the window that aren't opened yet: project from the latest
-  opened month's Checking rows (same names/amounts), tagged `est.`.
-  Quarterly items follow `quarterly_expenses` (never projected in other months).
-- Excluded here: `Daycare` (4e) and anything in `planner_netted` (4f).
+## 5. Rules
 
-### 4d. Cards
-- Closed statement: `remaining > 0` and `dueDate` in window -> outflow on
-  `dueDate`, label "Prime -- statement", amount = `remaining`. Never
-  `statementBalance` (a partial payment would double-count).
-- Next statement, if its due date falls in the window but it hasn't closed:
-  amount = balance - remaining (charges since the close), tagged
-  "so far -- grows with spending". This is a LOWER bound; say so.
+**5a. Paychecks.** Dates from `paychecks`; a weekend or holiday (Jan 1, Jun 19,
+Jul 4, Thanksgiving, Dec 25) moves to the previous business day. Source names match
+on letters only, so St. Joe's / St Joe's / St Joes are one stream.
+- Amount = lowest of the last 6 deposits, ignoring any more than 10% below their
+  median. (Dec 13: lowest of last 4. After the Feb 2026 bonus cycle, one short
+  check would have dragged the estimate about $950 low through April.)
+- A logged deposit within 4 days of the expected date = already in the balance.
+- Expected date passed, nothing logged -> not counted, and the tile says so.
+- Anything not in `paychecks` (STAR, NHSC, refunds, FSA) is never forecast.
 
-### 4e. Daycare
-- Dates from the daycare schedule (4-open-weeks chain, closed weeks/days). Port
-  `daycareSchedule` / `_dcClosedOn` into `plan.gs`; the client keeps its copy for
-  the tile until consolidated. Guard: a node parity test runs both on the same
-  Config and asserts the next 12 dates match.
-- Amount = Config `daycare_amount`. Known mismatch to resolve first: Config says
-  2,400, Fixed Log says 2,380.
-- Settled: a payment is already in the balance if a paid `Daycare` Fixed Log
-  row has `paid_date` within 7 days before its date.
-- `Daycare Reimbursement` (FSA, negative) is never counted: timing unknown.
+**5b. Fixed bills.** Fixed Log rows with source `Checking` only; card-paid rows
+arrive through the card's statement. Zero amounts skipped.
+- Current month, and any later month already opened: unpaid rows. Previous month: still-unpaid rows are carried to
+  today and labelled. Older unpaid rows are ignored (35 exist, back to 2024; they
+  look like bookkeeping leftovers).
+- Months not opened yet: same bills, amount = median of the last 3 months, marked
+  estimated. **Needed on day one:** January isn't open and holds most of the window.
+- Usual day = median of the last 6 payments, measured from the 1st of the row's
+  month (a bill paid outside its month can't scramble it).
+- **Payday rule (new).** If a forecast paycheck lands 0-3 days after a bill's usual
+  day, the bill goes on that payday, after the deposit. You pay the mortgage when
+  the check lands (18 of 24 on the day of the latest deposit; car 16 of 23).
+  Without this rule the plan shows dips that never happen.
+- A usual day already past this month -> today.
 
-### 4f. Netted items (#7)
-Config `planner_netted` = names whose cash passes through checking and nets to
-zero (Jenna's loans, funded by the NHSC/HYSA transfer). Excluded both ways.
-Not a Fixed Log `source` value: the money really does pass through Checking, and
-`source` drives the checking balance.
+**5c. Netted bills (#7).** A `planner_netted` bill is left out both ways, **except**
+while its transfer has landed and the bill is unpaid: then the money isn't yours to
+spend, so the bill counts. (In September 2026 that lasted 14 days.) Bill
+paid but no matching deposit logged -> warning.
 
-### 4g. Scheduled (#9, Phase 2)
-Fixed Log col H `scheduled` (date, header-located, added by hand): bank will take
-it on that date. Planner uses it as the row's date, tagged "scheduled". Balance
-math is unchanged until it's marked paid.
+**5d. Cards.** Closed statement: `remainingStatement` on `dueDate`; past due and
+unpaid -> today, flagged (the Dec 13 rule silently dropped it). Next statement, if
+due inside the window: max(charges so far, median of the last 6 cycles).
 
-### 4h. Optional (soft) items
-Config `planner_soft` (default `Emergency Fund, IRA, 529, Extra loan`). Rows
-are tagged `optional` and stay in the timeline. The result carries two
-headlines (section 6); the skill decides what to defer.
+Tested on 36 past statements, 20 days before each closed:
 
-## 5. Running balance and free-to-spend
+| Estimate | Average miss | Worst underestimate |
+|---|---|---|
+| charges so far (Dec 13) | $577 low | $3,141 |
+| max(so far, typical) | $109 low | $1,731 |
 
-- Sort by date, then outflows before inflows within a day.
-- `B(t)` = running balance after each event.
-- Headroom `h(t) = min over s >= t of B(s) - floor`. Spending x today lowers
-  every later balance by x, so the binding constraint is the lowest point AHEAD,
-  not today's balance.
-- `freeNow = h(today)`; also `h` just after each paycheck ("free after Dec 21").
-- `freeNowHard` = same with optional rows removed.
-- `low = {balance, date}` of the minimum. Below floor -> warning with the date
-  and the shortfall; below 0 -> "would overdraw" warning.
-- Same-day hazard: if an outflow and an inflow share a date and the
-  outflow-first balance is < 0, add a row warning
-  "if it goes before pay posts: -$603".
+Across all cards, charges so far missed $2,100-4,300 per cycle. So "free" means free
+**beyond normal card spending**.
 
-Floor = Config `checking_floor` (exists in the Sheet; `cfg()` does not read it
-yet -> new key, `CFG_CACHE_KEY` bump).
+**5e. Daycare.** Port `daycareSchedule`, `_dcClosedOn` and `dcSettle` to `plan.gs`.
+Paid state = oldest-first, exactly as the tile does since 12/24. (The Dec 13 "paid
+within 7 days" rule fails on the October row that covered two payments.) The client
+keeps its copy; the two were checked equal over 40 payments (change one, change both). The FSA
+reimbursement is never counted.
 
-## 6. API
+**5f. Order within a day.** Hard-dated outflows (cards, daycare), then deposits,
+then payday bills. This keeps the Dec 24 kind of risk visible.
 
-Read action `plan` (both routers, Invariant 3), cached 5 min under `plan_v1`,
-cleared wherever `invalidateLedgerCache` / card-balance invalidation runs.
+**5g. Holds.** Subtracted from the start balance at once, whatever the due date. If
+you log the payment and forget to delete the hold, it is subtracted twice: the
+number goes far too low, the tile lists the hold, and it warns outright when holds
+exceed what's in checking.
 
-    { asOf, days, floor,
-      start: { balance, since },
-      events: [ { date, kind: 'paycheck'|'bill'|'card'|'daycare'|'scheduled',
-                  label, amount, balance, status: 'confirmed'|'est'|'scheduled',
-                  optional, note, ref: { sheet, id } } ],
-      low: { balance, date }, freeNow, freeNowHard,
-      freeAfter: [ { date, label, free } ],
-      warnings: [ string ] }
+## 6. Payload
 
-Later: attach to the `fresh` envelope so the tile updates on every write
-(Invariant 8). Phase 1 refetches `plan` in `afterWrite` instead.
+    cardBalances.plan = {
+      asOf, end, floor, start,
+      holds: [{name, amount}], available,          // start - holds
+      free, low: {date, balance},                  // required only
+      next: {date, label, free, low},              // free after the next paycheck
+      state,                                       // short | optional | clear
+      events: [{date, kind, label, amount, balance, est, note}],
+      optional: {total, items: [{date, label, amount}], low: {date, balance}},
+      warnings: [string]
+    }   |   {setup: string}   |   {error: string}
 
-## 7. UI (Accounts tab)
+Version bumps: `CARD_CACHE_VERSION` cards_v4, `CFG_CACHE_KEY` cfg_v10, client
+`SNAP_VERSION` 4. `ledgerEnsureQuarterly` now also clears the card cache when it
+adds a row (it didn't, because rows landing unpaid moved nothing).
 
-- Tile `#acct-plan-tile`, "Free to spend now" + the amount, sub-line
-  "lowest point ahead $X on <date> - floor $1,000", next paycheck with `est.`.
-  Sorted with the other tiles (urgency = days to the low point when below floor).
-- "Timeline v" expands inside the tile (like the daycare schedule): step chart
-  (balance solid 2px, floor dashed, est. paychecks hollow circles, today and low
-  labelled) + the event list (date | label | amount | balance after).
-- Estimates: `~` + `est.` tag + dashed left edge. Optional: `optional` tag.
-  Warnings: glyph + words. Nothing by hue alone.
-- Phone first (390px). Mockup: chat 2026-12-13.
-- Demo mode: `demoPlan()`.
+## 7. Tile (Accounts tab)
 
-## 8. Tests
+Fixed position: second, right after Checking.
 
-- `testPlan` (fast suite, pure, node-runnable): weekend/holiday shift (Dec 6
-  2026 -> Dec 4; Jun 19 2026 -> Jun 18; Dec 25 2026 -> Dec 24); source
-  normalisation; min-of-last-4; +/-4-day confirmation; overdue paycheck not
-  counted; Checking-only fixed rows; median due day; card `remaining` vs
-  `statementBalance`; daycare settled-by-paid-row; netted exclusion; same-day
-  ordering; `h(t)` = min ahead (a dip 3 weeks out limits today).
-- Daycare parity test (client vs `plan.gs`), node only.
-- Acceptance #11 -- reproduce the Dec 4 plan: `today = 2026-12-04`, start
-  balance 1,609.06, bills as they stood that morning. Expect ~$519 free that day,
-  ~$680 after Dec 11, ~$485 at the end of December (tolerance about +/-$50;
-  paycheck amounts are estimates). Before building it, re-read the Dec 4 chat to
-  pin exactly what "after 12/11" measured (free-after-paycheck vs cumulative).
-  A mismatch means the planner or the plan is wrong -- find out which first.
-- Cross-check: the Dec 12 skill run (balance 2,316.21; daycare Dec 24 risk
-  -$603) should reproduce from the same inputs.
+    Free to spend                  [optional won't all fit]
+    FREE NOW            AFTER JAN 6 PAY
+    $400                ~$900
+    low $1,400 today    low ~$1,900 on Feb 5
+    <> Set aside: Venue $8,000
+    ! All $3,000 of optional transfers would put checking at ($1,100) on Feb 5
+    [ Timeline v ]
 
-## 9. Phases
+- Expanded: small step line (inline SVG, not another Chart.js instance) with the
+  floor marked, then the dated list with balance after each row, then optional
+  transfers as a separate block. The balance column always matches the headline.
+- Estimates: `~` plus `est.`. State is always in the chip's words; the outline
+  colour only repeats it (red = required bills break the floor, yellow = only the
+  optional transfers do, green = neither). No dashed outlines.
+- Saved snapshot from an earlier day: number muted, "as of Dec 24", no outline.
+- Backend without `plan`: no tile. Push and redeploy work in either order.
+- `demoPlan()` for demo mode.
 
-| Phase | Scope | Backlog | Deploy |
-|---|---|---|---|
-| 0 | Data fixes: Income Log id 37 date `5025-05-23` -> 2025-05-23; ids 80/81 blank dates (Mar 2026); daycare 2,400 vs 2,380; add Config `paychecks`, `planner_netted` | new rows | Sheet only |
-| 1 | `plan.gs` core + `ledgerPlan` + `plan` action + `checking_floor` in cfg + Accounts tile/timeline + `testPlan` + acceptance | #5 #6 #8 #11 | backend + frontend |
-| 1b | Skill runs `plan.gs` under node; Python projection removed; judgment steps unchanged | skill | skill file |
-| 2 | Netted items, Fixed Log `scheduled` column, unopened-month projection polish, `fresh` envelope | #7 #9 | backend + frontend |
-| -- | Optional-items panel stays in the skill | #10 | -- |
+## 8. Tests -- what correct looks like
 
-## 10. Failure modes (and what catches them)
+**Live Sheet, 2026-12-27.** Five figures (checking, after the hold, free now, free after
+the next paycheck, low with every optional transfer made) were fixed by a prototype
+before the build, and `plan.gs` reproduced all five to the cent. The same day's
+post-daycare balance also agreed within $10 with a plan worked out by hand on Dec 24.
 
-- Pay date moved by payroll for a reason not in the holiday list -> estimate
-  wrong by days. Caught by: `est.` styling, +/-4-day confirmation, overdue
-  warning.
-- Unlogged spending (Venmo, cash) -> balance too high. Mitigation: the floor.
-- Card statement not yet closed -> amount is a lower bound. Labelled.
-- A card-source fixed bill counted against checking -> double count. Caught by:
-  Checking-only rule + test.
-- Daycare counted twice (schedule + Fixed Log) -> caught by: Daycare excluded
-  from 4c + settled rule + test.
-- Skill and dashboard disagree -> impossible by construction once Phase 1b
-  lands (same code); until then the skill's hash warning stands.
+**Dec 4 plan (#11) -- the old target was misread.** "~$680 after 12/11" was what was
+left of that one paycheck, not free cash. Fed the plan's own inputs, checking stands
+**$519.06, then $1,201.49, then $486.84** above the floor. The headline is the smallest
+of the three, $486.84, because money spent on Dec 4 is also missing at month's end.
+
+**Dec 12 plan:** daycare before pay on Dec 24 = **($603.32)** with that plan's emergency
+fund transfer, ($103.32) without it.
+
+**Not used:** replaying past daily balances. The ledger closes below zero every day
+from Oct 15 to Oct 29, which suggests some dates or entries
+there are off, so it can't be the answer key.
+
+Unit tests: weekend/holiday shift (2026-12-06 -> 12-04, 06-19 -> 06-18, 12-25 ->
+12-24); name matching; low-check exclusion; 4-day match; overdue paycheck not
+counted; payday rule; netted bill in all three states; past-due card; double daycare
+row; hold; bad Config -> setup message. Identity on every run: `free = low - floor`
+and last balance = available + sum of events. Breaking any of 14 rules on purpose fails
+the suite.
+
+## 9. Ship
+
+Paste + redeploy: `plan.gs` (new file in the editor), `apps_script.gs` (editor name
+`dashboard.gs`), `ledger.gs`, `tests.gs`. Then run `runTests()`. Frontend ships by push;
+either order works.
+
+**Later:** #23 cash-runway runs this code (already shown to work under node), then
+#33 daycare earmark date, #9 scheduled payments. #10 stays in the skill.
+
+## 10. Known limits
+
+- Cash and Venmo not logged yet are invisible. The floor is the buffer.
+- The paycheck just before the February bonus ran about $890 under the estimate in 2026.
+  Expect the same around Feb 19, 2027.
+- A bigger-than-usual card month beats "typical" until the charges are logged.
+- Nothing past 45 days is counted. A crunch at day 50 won't show yet.

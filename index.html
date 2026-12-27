@@ -533,6 +533,25 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .dc-pay-row.past .dc-pay-dot{background:var(--faint)}
 .dc-pay-row.next-up .dc-pay-dot{background:var(--blue)}
 .dc-pay-row.skipped .dc-pay-dot{background:var(--green)}
+/* Free to spend tile (plan.gs). State is in the words; the outline repeats it. */
+.acct-cards-grid.plan-open{align-items:start} /* neighbours keep their own height while the timeline is open */
+.plan-hold{font-size:13px;color:var(--text);margin:2px 0 0}
+.plan-old .acct-kpi-val{color:var(--faint);font-style:italic}
+.plan-svg{display:block;width:100%;height:auto;margin:14px 0 2px}
+.plan-svg text{font-family:var(--mono);font-size:10px;fill:var(--muted)}
+.plan-sec{display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:600;color:var(--text);margin:14px 0 2px}
+.plan-row{display:grid;grid-template-columns:46px minmax(0,1fr) auto 62px;gap:8px;align-items:baseline;font-size:13px;padding:6px 0;border-top:1px solid var(--border)}
+.plan-row.opt{grid-template-columns:46px minmax(0,1fr) auto}
+.plan-row.hd{font-family:var(--mono);font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);border-top:none;padding-bottom:3px}
+.plan-row.pay{background:var(--surface2)}
+.plan-row.low{font-weight:700}
+.plan-row .n{font-family:var(--mono);font-size:12px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.plan-row.hd .n{font-size:10px}
+.plan-row .d{white-space:nowrap;font-size:12px;color:var(--muted)}
+.plan-row small{display:block;font-size:11px;font-weight:400;color:var(--muted)}
+.plan-tag{display:inline-block;font-family:var(--mono);font-size:10px;font-weight:400;line-height:1.3;padding:0 4px;margin-left:5px;border:1px solid var(--border2);border-radius:4px;color:var(--muted)}
+.plan-tag.lo{color:var(--surface);background:var(--text);border-color:var(--text)}
+.plan-note{font-size:12px;line-height:1.45;color:var(--faint);margin-top:10px}
 .dc-pay-row:not(.past):not(.next-up):not(.skipped) .dc-pay-dot{background:var(--muted)}
 .dc-pay-date{font-family:var(--mono);font-size:11px;color:var(--text);flex:1}
 .dc-pay-covers{font-family:var(--mono);font-size:10px;color:var(--faint)}
@@ -1906,6 +1925,7 @@ function initEventListeners(){
     'showLogCredit':      showLogCredit,
     'logCreditSnapshot':  logCreditSnapshot,
     'toggleDcSchedule':   toggleDcSchedule,
+    'togglePlan':         function(){ togglePlan(); },
     'reimburseHsa':       function(e){ var el=e.target.closest('[data-action]'); showHsaModal(el.dataset.id); },
     'editHsa':            function(e){ var el=e.target.closest('[data-action]'); showHsaEditModal(el.dataset.id); },
     'approveHsa':         function(e){ var el=e.target.closest('[data-action]'); approveHsa(el.dataset.id); },
@@ -2253,7 +2273,7 @@ function bootDashboard() {
 //     a changed URL can never paint another deployment's data. Never saved in demo.
 //   * While stale, every control in STALE_BLOCKED is inert (decision D1). Quick Add
 //     creates stay enabled: idempotent appends that reference no displayed row.
-var SNAP_KEY = 'fin_snap', SNAP_VERSION = 3, SNAP_MAX_AGE_MS = 7 * 86400000;
+var SNAP_KEY = 'fin_snap', SNAP_VERSION = 4, SNAP_MAX_AGE_MS = 7 * 86400000;
 var _stale = false, _staleSince = 0;
 
 function _snapFp(u){
@@ -2942,6 +2962,113 @@ function renderDaycareTile(el){
     '<div class="acct-btn-row">'+payBtn+'<button class="acct-pay-btn" data-action="toggleDcSchedule" aria-expanded="'+DC_SCHEDULE_VISIBLE+'">'+
     (DC_SCHEDULE_VISIBLE?'Hide schedule ▲':'Schedule ▼')+'</button>'+undoBtn+'</div>';
   return urg;
+}
+
+// ── Accounts: Free to spend tile ─────────────────────────────
+// Draws cardBalances.plan (plan.gs, rules in PLANNER_SPEC.md). No math of its own:
+// every figure is the server's, so the tile, the list and the headline can't disagree.
+// Headline = required bills only; optional transfers are a separate block.
+// Returns false when there is nothing to draw (older backend).
+var PLAN_OPEN = false;
+function togglePlan(){
+  PLAN_OPEN = !PLAN_OPEN;
+  $('acct-cards-grid').classList.toggle('plan-open', PLAN_OPEN);
+  renderPlanTile($('acct-plan-tile'));
+}
+function _planDay(iso){ return new Date(iso+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}); }
+function _planWords(s){ return esc(String(s).replace(/\d{4}-\d{2}-\d{2}/g, _planDay)); }  // server text carries ISO dates
+function renderPlanTile(el){
+  var p = allData && allData.cardBalances && allData.cardBalances.plan;
+  if(!el || !p) return false;
+  function head(chip){
+    return '<div class="acct-card-head"><span class="acct-card-name">Free to spend</span>'+
+      '<span class="acct-card-type urg-chip">'+esc(chip)+'</span></div>';
+  }
+  if(p.setup || p.error){   // no number at all rather than a wrong one
+    el.className = 'acct-card';
+    el.innerHTML = head(p.setup ? 'needs setup' : 'unavailable')+
+      '<div class="acct-alert">\u26a0 '+esc(p.setup || ('Planner error: '+p.error))+'</div>';
+    return true;
+  }
+  var old = p.asOf !== localToday();           // saved snapshot from an earlier day
+  function on(d){ return d === p.asOf ? (old ? 'on '+_planDay(d) : 'today') : 'on '+_planDay(d); }
+  function lowTxt(l){ return 'low '+(l.date===p.asOf?'':'~')+fmt(l.balance)+' '+on(l.date); }
+  var chip = old ? 'as of '+_planDay(p.asOf)
+    : p.state==='short' ? (p.low.balance<0 ? 'below $0 ' : 'under floor ')+on(p.low.date)
+    : p.state==='optional' ? 'optional won\u2019t all fit'
+    : 'clear to '+_planDay(p.end);
+  el.className = 'acct-card'+(old ? ' plan-old' : p.state==='short' ? ' urg-red' : p.state==='optional' ? ' urg-yellow' : ' urg-green');
+
+  var kpi = '<div class="acct-kpis'+(p.next?'':' one')+'">'+
+    '<div class="acct-kpi primary"><span class="acct-kpi-lbl">Free now</span>'+
+      '<span class="acct-kpi-val" title="'+fmt(p.free,2)+'">'+(p.low.date===p.asOf?'':'~')+fmt(p.free)+'</span>'+
+      '<span class="acct-kpi-sub">'+lowTxt(p.low)+'</span></div>'+
+    (p.next ? '<div class="acct-kpi"><span class="acct-kpi-lbl">After '+_planDay(p.next.date)+' pay</span>'+
+      '<span class="acct-kpi-val" title="'+fmt(p.next.free,2)+'">~'+fmt(p.next.free)+'</span>'+
+      '<span class="acct-kpi-sub">'+lowTxt(p.next.low)+'</span></div>' : '')+
+  '</div>';
+  var info = '';
+  if(p.holds.length)
+    info += '<div class="plan-hold">\u25c7 Set aside: '+p.holds.map(function(h){ return esc(h.name)+' '+fmt(h.amount); }).join(', ')+'</div>';
+  if(p.state==='short')
+    info += '<div class="acct-alert" style="color:var(--urg-red);font-weight:600">\u26a0 Required bills take checking to '+fmt(p.low.balance)+' '+on(p.low.date)+', '+fmt(-p.free)+' under your '+fmt(p.floor)+' floor</div>';
+  else if(p.state==='optional')
+    info += '<div class="acct-alert">\u26a0 All '+fmt(p.optional.total)+' of optional transfers would put checking at '+fmt(p.optional.low.balance)+' '+on(p.optional.low.date)+'</div>';
+  p.warnings.forEach(function(w){ info += '<div class="acct-alert">\u26a0 '+_planWords(w)+'</div>'; });
+
+  el.innerHTML = head(chip)+kpi+info+(PLAN_OPEN ? planTimelineHtml(p) : '')+
+    '<div class="acct-btn-row"><button class="acct-pay-btn" data-action="togglePlan" aria-expanded="'+PLAN_OPEN+'">'+
+    (PLAN_OPEN ? 'Hide timeline \u25b2' : 'Timeline \u25bc')+'</button></div>';
+  return true;
+}
+// The low point worth marking: the lowest one ahead (today's own balance is already the headline).
+function _planLowAhead(p){ return p.low.date===p.asOf && p.next ? p.next.low : p.low; }
+function planSvg(p){
+  var W=340, H=122, top=8, bot=90;
+  var d0=new Date(p.asOf+'T12:00:00'), span=Math.round((new Date(p.end+'T12:00:00')-d0)/864e5);
+  function X(iso){ return Math.round(Math.round((new Date(iso+'T12:00:00')-d0)/864e5)/span*W*10)/10; }
+  var vals=[p.available,p.floor].concat(p.events.map(function(e){ return e.balance; }));
+  var hi=Math.max.apply(null,vals), lo=Math.min(0, Math.min.apply(null,vals));
+  function Y(v){ return Math.round((bot-(v-lo)/((hi-lo)||1)*(bot-top))*10)/10; }
+  var path='M0 '+Y(p.available);
+  p.events.forEach(function(e){ path+='H'+X(e.date)+'V'+Y(e.balance); });
+  path+='H'+W;
+  // Low label under the point, clear of the line; the floor label takes the other end.
+  var L=_planLowAhead(p), lx=X(L.date), ly=Y(L.balance), fy=Y(p.floor), right=lx>W/2;
+  return '<svg class="plan-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Projected checking after required bills, '+
+      _planDay(p.asOf)+' to '+_planDay(p.end)+'. Lowest ahead '+fmt(L.balance)+' on '+_planDay(L.date)+'. Floor '+fmt(p.floor)+'.">'+
+    '<line x1="0" x2="'+W+'" y1="'+Y(p.floor)+'" y2="'+Y(p.floor)+'" stroke="var(--muted)" stroke-width="1" stroke-dasharray="4 3"/>'+
+    '<path d="'+path+'" fill="none" stroke="var(--text)" stroke-width="2" stroke-linejoin="round"/>'+
+    '<circle cx="'+lx+'" cy="'+ly+'" r="4" fill="var(--text)" stroke="var(--surface)" stroke-width="1.5"/>'+
+    '<text x="'+Math.min(W-40,Math.max(40,lx))+'" y="'+(Math.max(ly+4,fy)+11)+'" text-anchor="middle" style="font-weight:700;fill:var(--text)">low '+fmt(L.balance)+'</text>'+
+    '<text x="'+(right?0:W)+'" y="'+(fy+11)+'" text-anchor="'+(right?'start':'end')+'">floor '+fmt(p.floor)+'</text>'+
+    '<text x="0" y="'+(H-2)+'">'+_planDay(p.asOf)+'</text><text x="'+W+'" y="'+(H-2)+'" text-anchor="end">'+_planDay(p.end)+'</text></svg>';
+}
+function planTimelineHtml(p){
+  var L=_planLowAhead(p), marked=false, est='<span class="plan-tag">est.</span>';
+  function amt(e){ return (e.est?'~':'')+fmt(e.amount); }
+  function note(n){ return n ? '<small>'+_planWords(n)+'</small>' : ''; }
+  // Opening rows, so the balance column adds up from the checking tile's own figure.
+  var b=p.start, rows='<div class="plan-row hd"><span>Date</span><span>Required</span><span class="n">Amount</span><span class="n">After</span></div>'+
+    '<div class="plan-row"><span class="d">'+_planDay(p.asOf)+'</span><span>In checking</span><span></span><span class="n">'+fmt(b)+'</span></div>';
+  p.holds.forEach(function(h){
+    b=Math.round((b-h.amount)*100)/100;
+    rows+='<div class="plan-row"><span class="d"></span><span>Set aside: '+esc(h.name)+'</span><span class="n">'+fmt(-h.amount)+'</span><span class="n">'+fmt(b)+'</span></div>';
+  });
+  p.events.forEach(function(e){
+    var isLow=!marked && e.date===L.date && e.balance===L.balance; if(isLow) marked=true;
+    rows+='<div class="plan-row'+(e.kind==='pay'?' pay':'')+(isLow?' low':'')+'" title="'+fmt(e.amount,2)+', then '+fmt(e.balance,2)+'">'+
+      '<span class="d">'+_planDay(e.date)+'</span>'+
+      '<span>'+esc(e.label)+(e.est?est:'')+(isLow?'<span class="plan-tag lo">low</span>':'')+note(e.note)+'</span>'+
+      '<span class="n">'+amt(e)+'</span><span class="n">'+(e.balance<p.floor?'\u26a0 ':'')+fmt(e.balance)+'</span></div>';
+  });
+  if(p.optional.items.length){
+    rows+='<div class="plan-sec"><span>Optional, not in the balances above</span><span>'+fmt(p.optional.total)+'</span></div>';
+    p.optional.items.forEach(function(e){
+      rows+='<div class="plan-row opt"><span class="d">'+_planDay(e.date)+'</span><span>'+esc(e.label)+(e.est?est:'')+note(e.note)+'</span><span class="n">'+amt(e)+'</span></div>';
+    });
+  }
+  return planSvg(p)+rows+'<div class="plan-note">Through '+_planDay(p.end)+'. Counts required bills and your normal card spending. Cash or Venmo you haven\u2019t logged isn\u2019t in here; the '+fmt(p.floor)+' floor is the buffer for it.</div>';
 }
 
 // ── Accounts: Net worth tile (fills in when nwData arrives) ──
@@ -7728,6 +7855,12 @@ function loadAccounts(){
       : '');
   grid.appendChild(chkCard);
 
+  // Free to spend: always second, beside the balance it comes from. A backend
+  // without cardBalances.plan has no tile.
+  grid.classList.toggle('plan-open', PLAN_OPEN);
+  var plEl = document.createElement('div'); plEl.id = 'acct-plan-tile';
+  if(renderPlanTile(plEl)) grid.appendChild(plEl);
+
   // Credit cards -- built, then ordered by urgency (see _acctUrgency) between
   // Checking (always first) and Savings / All cards (always last).
   var creditTiles = [];
@@ -9528,8 +9661,27 @@ function demoCardTotals(){
   };
 }
 
+// Demo plan: made-up bills, dated from today, same shape as plan.gs returns.
+function demoPlan(start){
+  var t=new Date(); t.setHours(12,0,0,0);
+  function day(n){ var d=new Date(t); d.setDate(d.getDate()+n); return localDateStr(d); }
+  var hold=3000, floor=1000, b=start-hold, low={date:day(0),balance:b}, nlow=null;
+  var ev=[[5,'card','AMEX statement',-356.31,false],[8,'pay','Employer A pay',3900,true],[8,'bill','Car payment',-420,true],[12,'pay','Employer B pay',2100,true],
+          [19,'bill','Mortgage',-3300,true],[23,'pay','Employer A pay',3900,true],[27,'card','Wells Fargo next statement',-1850,true],[33,'daycare','Daycare',-2400,false],[38,'pay','Employer A pay',3900,true]]
+    .map(function(r){
+      b=Math.round((b+r[3])*100)/100;
+      if(b<low.balance) low={date:day(r[0]),balance:b};
+      if(r[0]>=8 && (!nlow || b<nlow.balance)) nlow={date:day(r[0]),balance:b};
+      return {date:day(r[0]),kind:r[1],label:r[2],amount:r[3],balance:b,est:r[4],note:/next/.test(r[2])?'not closed yet; typical statement':''};
+    });
+  return { asOf:day(0), end:day(45), floor:floor, start:start, holds:[{name:'Roof deposit',amount:hold}], available:start-hold,
+    free:Math.round((low.balance-floor)*100)/100, low:low, next:{date:day(8),label:'Employer A pay',free:Math.round((nlow.balance-floor)*100)/100,low:nlow},
+    state:'clear', events:ev, optional:{total:500,items:[{date:day(14),label:'Emergency fund',amount:-500,est:true,note:''}],low:low}, warnings:[] };
+}
+
 function demoCardBalances(){
   return {
+    plan:               demoPlan(8432.17),
     month:              'April 2026',
     checkingBalance:    8432.17,
     checkingBalanceAlt: 2432.17,

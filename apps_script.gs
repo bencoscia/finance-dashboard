@@ -409,7 +409,7 @@ var DAYCARE_FSA_ANNUAL = 24 * 312.50; // $7,500/yr -> $625/mo net benefit
 // This avoids re-scanning every month sheet on every quick refresh.
 
 var CACHE_VERSION      = 'monthly_v3'; // bump when getMonthlyData fields change
-var CARD_CACHE_VERSION = 'cards_v3';   // bump when getCardBalances fields change. v3: daycare (paid/open Fixed Log rows). v2: pendingCount/pendingTotal per card + checkingPending
+var CARD_CACHE_VERSION = 'cards_v4';   // bump when getCardBalances fields change. v4: plan (plan.gs, Free to spend). v3: daycare (paid/open Fixed Log rows). v2: pendingCount/pendingTotal per card + checkingPending
 var CARD_CACHE_KEY     = CARD_CACHE_VERSION + '_balances';
 var CARD_CACHE_TTL     = 300;          // 5 minutes -- short since balances change often
 
@@ -1163,7 +1163,7 @@ function addTransaction(p) {
 // Parsed result is cached 5 minutes (edits take effect within that).
 // The sheet is created by hand (key | value | notes header row).
 var CONFIG_SHEET  = 'Config';
-var CFG_CACHE_KEY = 'cfg_v9'; // v9: daycareClosedDays (single closed days move a payment day earlier). v8: rsuRefreshGrowth/rsuRefreshYears (RSU income projection). v7: checkingSeed/checkingSeedMonth (_ledgerCheckingSeed reads cfg). v6: added ledgerCutover (_ledgerCutoverOn reads cfg, not the sheet). v5: added sdgrVol/sdgrRiskFree/equityTaxRate/optionPteDays (equity section). v4: added hsaDeductible/hsaContribLimit/hsaDeductibleResetMonth (v3 hsaReceiptFolder, v2 hsaEstablished) -- bump on every shape change (lesson: stale-shape cache, see INDEX trap)
+var CFG_CACHE_KEY = 'cfg_v10'; // v10: checkingFloor/paychecks/plannerNetted/checkingHolds (plan.gs). v9: daycareClosedDays (single closed days move a payment day earlier). v8: rsuRefreshGrowth/rsuRefreshYears (RSU income projection). v7: checkingSeed/checkingSeedMonth (_ledgerCheckingSeed reads cfg). v6: added ledgerCutover (_ledgerCutoverOn reads cfg, not the sheet). v5: added sdgrVol/sdgrRiskFree/equityTaxRate/optionPteDays (equity section). v4: added hsaDeductible/hsaContribLimit/hsaDeductibleResetMonth (v3 hsaReceiptFolder, v2 hsaEstablished) -- bump on every shape change (lesson: stale-shape cache, see INDEX trap)
 var _cfgMemo = null;
 
 function cfg() {
@@ -1222,6 +1222,12 @@ function _configDefaults() {
     ledgerCutover:        false,  // Config 'ledger_cutover' = TRUE routes reads to the ledger tables
     checkingSeed:         null,   // Config 'checking_seed' ($) -- ledger checking balance anchor
     checkingSeedMonth:    '',     // Config 'checking_seed_month' (YYYY-MM)
+    // Free to spend planner (plan.gs). Text keys stay raw here and are parsed there,
+    // strictly: an unreadable one shows a setup message instead of a wrong number.
+    checkingFloor:        null,   // Config 'checking_floor' ($); null -> planner shows no number
+    paychecks:            '',     // Config 'paychecks'      'Name: 6,21; Other: every 14 days from YYYY-MM-DD'
+    plannerNetted:        '',     // Config 'planner_netted' 'Student Loans' (paid with money moved in from savings)
+    checkingHolds:        '',     // Config 'checking_holds' 'Venue: 8000' (in checking, already promised)
   };
 }
 
@@ -1302,6 +1308,10 @@ function _applyRawConfig(out, raw) {
   }
   if ('checking_seed' in raw)          out.checkingSeed         = _ln(raw['checking_seed']);
   if ('checking_seed_month' in raw)    out.checkingSeedMonth    = _lmonth(raw['checking_seed_month']);
+  if ('checking_floor' in raw)         out.checkingFloor        = _ln(raw['checking_floor']);
+  if ('paychecks' in raw)              out.paychecks            = String(raw['paychecks']).trim();
+  if ('planner_netted' in raw)         out.plannerNetted        = String(raw['planner_netted']).trim();
+  if ('checking_holds' in raw)         out.checkingHolds        = String(raw['checking_holds']).trim();
   if ('ledger_cutover' in raw)         out.ledgerCutover        = String(raw['ledger_cutover']).trim().toUpperCase() === 'TRUE';
   if ('seed_month' in raw) {
     var sm = raw['seed_month'];
@@ -1812,9 +1822,8 @@ function _computeCardBalances() {
   }
 
   _perfLap(_ct, 'checking');
-  _perfCardT = _perfLapsDone(_ct);
 
-  return {
+  var out = {
     month:             CARD_TRACKERS_SHEET,
     usingCardTrackers: true,
     cards:             cards,
@@ -1827,6 +1836,14 @@ function _computeCardBalances() {
     history:           balHistory,       // {points:[{date,balance}], from, unplaced} or null
     daycare:           _daycareRows(readSheet(LEDGER_FIXED), cfg().daycareLastPaid), // {paid,open} or null
   };
+  // Free to spend (plan.gs): built from this result, so it can't disagree with the
+  // tiles and it rides on `all`, `cardBalances` and every `fresh` envelope.
+  if (useLedger) out.plan = (typeof _planAttach === 'function')
+    ? _planAttach(out, ctMeta, cardEvents)
+    : { error: 'plan.gs is missing from the Apps Script project' };
+  _perfLap(_ct, 'plan');
+  _perfCardT = _perfLapsDone(_ct);
+  return out;
 }
 
 // Daycare rows of the Fixed Log, for the Accounts tile: the ledger is the only
