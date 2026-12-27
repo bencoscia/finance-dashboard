@@ -318,6 +318,31 @@ function _planDaycare(inp, today, end) {
   return out;
 }
 
+// How much of the next daycare payment must already be sitting in checking (#33).
+//   hold(day) = amount - (paychecks - other required bills) still to land before it,
+//   kept between 0 and the full amount. req = required events in timeline order.
+// Example: due Jan 29; after Jan 6 the other paychecks (8,408) and bills (8,338)
+// leave 70 toward 2,380, so 2,310 has to come from what is in checking on Jan 6.
+// from = first day at least HALF is held and stays held until the due date. Half, not
+// all: a small bill can open a gap under the full amount for a few days, and waiting
+// for the last dollar would turn the tile yellow too late.
+// steps = the days the hold changes. null when nothing is due in the window or the
+// payment is already late (the tile says overdue by itself).
+function _planDaycareHold(req, today) {
+  var di = -1, i, d, prev = null, steps = [], from = null;
+  for (i = 0; i < req.length && di < 0; i++) if (req[i].kind === 'daycare') di = i;
+  if (di < 0 || req[di].note) return null;
+  var due = req[di].date, amount = -req[di].amount;
+  for (d = today; d <= due; d = _plAdd(d, 1)) {
+    var net = 0;
+    for (i = 0; i < di; i++) if (req[i].date > d) net += req[i].amount;
+    var hold = _plR(Math.min(amount, Math.max(0, amount - net)));
+    if (hold !== prev) { steps.push({ date: d, hold: hold }); prev = hold; }
+    if (hold < amount / 2) from = null; else if (!from) from = d;
+  }
+  return { due: due, amount: amount, from: from, steps: steps };
+}
+
 // -- The timeline --------------------------------------------------------------------
 // inp: { balance, floor, paychecks, holds, netted[], quarterly[], income[{date,source,amount}],
 //        deposits[{date,amount}], fixed[{month,name,source,amount,paid,paidDate}],
@@ -374,6 +399,7 @@ function _planTimeline(inp, today) {
       total: _plR(opt.reduce(function (s, e) { return s - e.amount; }, 0)), low: a.low,
       items: opt.map(function (e) { return { date: e.date, label: e.label, amount: e.amount, est: !!e.est, note: e.note || '' }; })
     },
+    daycare: _planDaycareHold(req, today), // {due, amount, from, steps[{date,hold}]} or null
     warnings: warnings
   };
 }
@@ -549,6 +575,16 @@ function testPlan() {
   assertEqual(_planDaycareDates(dc, 11).slice(-2), ['2026-12-24', '2027-01-29'], 'Jan 1 payment moves to Dec 24; next is Jan 29');
   dc.paid = [{ month: '2026-10', amount: 2000, date: '2026-10-04' }, { month: '2026-04', amount: 1000, date: '2026-04-12' }];
   assertEqual(_planDaycareSettled(dc), 3, 'anchor + a double payment = 3 settled');
+
+  // daycare hold: how much must be in checking already, day by day
+  function ev(date, amount, kind, note) { return { date: date, amount: amount, kind: kind || 'bill', note: note || '' }; }
+  var hd = _planDaycareHold([ev('2027-01-06', 3000, 'pay'), ev('2027-01-08', 2000, 'pay'), ev('2027-01-20', -1900), ev('2027-01-29', -1000, 'daycare'), ev('2027-02-05', 9000, 'pay')], '2027-01-01');
+  assertEqual(hd, { due: '2027-01-29', amount: 1000, from: '2027-01-06', steps: [{ date: '2027-01-01', hold: 0 }, { date: '2027-01-06', hold: 900 }, { date: '2027-01-08', hold: 1000 }] }, 'covered, then 900 of 1000 held, then all; pay after the due date ignored');
+  hd = _planDaycareHold([ev('2027-01-06', 3000, 'pay'), ev('2027-01-10', -100), ev('2027-01-12', 100, 'pay'), ev('2027-01-29', -1000, 'daycare')], '2027-01-06');
+  assertEqual([hd.from, hd.steps.length], ['2027-01-06', 3], 'a small gap under the full amount does not delay the hold');
+  assertEqual(_planDaycareHold([ev('2027-01-06', 50, 'pay'), ev('2027-01-29', -1000, 'daycare')], '2027-01-01').steps[0].hold, 950, 'partly covered');
+  assertEqual(_planDaycareHold([ev('2027-01-29', -1000, 'daycare')], '2027-01-29').from, '2027-01-29', 'due today');
+  assertEqual([_planDaycareHold([], '2027-01-01'), _planDaycareHold([ev('2027-01-01', -1000, 'daycare', 'was due 2026-12-24')], '2027-01-01')], [null, null], 'nothing due, or already late -> null');
 
   // holds, same-day order, identities
   p = T(I({ balance: 10000, holds: 'Venue: 8000', income: inc, cards: [card({ remaining: 1500, balance: 1500, dueDate: '2026-12-21', dueDay: 21 })], days: 20 }), '2026-12-20');

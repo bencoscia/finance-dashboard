@@ -412,7 +412,7 @@ var DAYCARE_FSA_ANNUAL = 24 * 312.50; // $7,500/yr -> $625/mo net benefit
 // This avoids re-scanning every month sheet on every quick refresh.
 
 var CACHE_VERSION      = 'monthly_v3'; // bump when getMonthlyData fields change
-var CARD_CACHE_VERSION = 'cards_v4';   // bump when getCardBalances fields change. v4: plan (plan.gs, Free to spend). v3: daycare (paid/open Fixed Log rows). v2: pendingCount/pendingTotal per card + checkingPending
+var CARD_CACHE_VERSION = 'cards_v5';   // bump when getCardBalances fields change. v5: plan.daycare (hold per due date). v4: plan (plan.gs, Free to spend). v3: daycare (paid/open Fixed Log rows). v2: pendingCount/pendingTotal per card + checkingPending
 var CARD_CACHE_KEY     = CARD_CACHE_VERSION + '_balances';
 var CARD_CACHE_TTL     = 300;          // 5 minutes -- short since balances change often
 

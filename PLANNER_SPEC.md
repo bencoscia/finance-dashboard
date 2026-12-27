@@ -195,8 +195,12 @@ Paste + redeploy: `plan.gs` (new file in the editor), `apps_script.gs` (editor n
 `dashboard.gs`), `ledger.gs`, `tests.gs`. Then run `runTests()`. Frontend ships by push;
 either order works.
 
-**Later:** #23 cash-runway runs this code (already shown to work under node), then
-#33 daycare earmark date, #9 scheduled payments. #10 stays in the skill.
+**#33, built 2026-12-27:** `plan.daycare` gives the day the next daycare payment must be
+held in checking, and how much. Live check: due Jan 29 -> $0 until Jan 6, then $2,309.60,
+$2,380 from Jan 8. Rule and reason are in `_planDaycareHold`.
+
+**Later:** #23 cash-runway runs this code (already shown to work under node), #9 scheduled
+payments. #10 stays in the skill.
 
 ## 10. Known limits
 

@@ -2314,7 +2314,7 @@ function bootDashboard() {
 //     a changed URL can never paint another deployment's data. Never saved in demo.
 //   * While stale, every control in STALE_BLOCKED is inert (decision D1). Quick Add
 //     creates stay enabled: idempotent appends that reference no displayed row.
-var SNAP_KEY = 'fin_snap', SNAP_VERSION = 4, SNAP_MAX_AGE_MS = 7 * 86400000;
+var SNAP_KEY = 'fin_snap', SNAP_VERSION = 5, SNAP_MAX_AGE_MS = 7 * 86400000;
 var _stale = false, _staleSince = 0;
 
 function _snapFp(u){
@@ -2945,9 +2945,20 @@ function renderDaycareTile(el){
   if(nextPay){
     var days=Math.round((dcDay(nextPay.friday)-today)/86400000);
     var chip=days<0?'overdue '+(-days)+'d':days===0?'due today':days===1?'due tomorrow':'due in '+days+' days';
-    // Green = later paychecks still cover this payment. Yellow = hold DC_AMOUNT in
-    // checking from now on. Then the card scale (orange, red).
-    urg={ group:0, days:days, cls:days>DC_EARMARK_DAYS?'urg-green':_urgClass(days), chip:chip };
+    // Green = later paychecks still cover this payment. After that the card scale
+    // (yellow, orange, red); the last week is red either way. The switch day comes from
+    // the planner (plan.daycare, plan.gs) for this due date; if the plan is missing or
+    // about another date, the fixed DC_EARMARK_DAYS.
+    var pl=_planNow(), dh=pl && pl.daycare, tStr=localDateStr(today);
+    if(!dh || !dh.from || dh.due!==localDateStr(nextPay.friday)) dh=null;
+    var covered=dh ? tStr<dh.from : days>DC_EARMARK_DAYS;
+    urg={ group:0, days:days, cls:covered&&days>=7?'urg-green':_urgClass(days), chip:chip };
+    if(dh && days>=0){
+      var holdOn=function(d){ var h=0; dh.steps.forEach(function(s){ if(s.date<=d) h=s.hold; }); return (h<dh.amount?'~':'')+fmt(h); };
+      alert+=covered
+        ? '<div class="acct-alert muted">\u25c7 Later paychecks cover it until '+_planDay(dh.from)+', then keep '+holdOn(dh.from)+' for it</div>'
+        : '<div class="acct-alert" title="Free to spend already has this taken out">\u25c7 Keep '+holdOn(tStr)+' in checking for it (already out of Free to spend)</div>';
+    }
     kpi='<div class="acct-kpi primary"><span class="acct-kpi-lbl">Next payment</span>'+
         '<span class="acct-kpi-val">'+fmt(DC_AMOUNT,2)+'</span>'+
         '<span class="acct-kpi-sub">due '+nextPay.friday.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})+'</span></div>'+
@@ -7549,10 +7560,9 @@ async function submitPayment(){
 
 // ── DAYCARE REMINDER ──────────────────────────────────────────
 var DC_SCHEDULE_VISIBLE = false;
-// Days before the due date when the payment must be set aside in checking: from
-// here on, the other required bills use up every paycheck that lands before it.
-// From the 2026-12-27 cash projection (worst case 24, typical 18-22). Redo it if
-// pay, the mortgage or usual card statements change much.
+// Fallback only: days before the due date when the payment must be set aside in
+// checking. Normally the planner works the day out per payment (plan.daycare.from);
+// this is used when no plan came back. Worst case of the 2026-12-27 projection.
 var DC_EARMARK_DAYS = 24;
 
 function daycareSchedule(){
