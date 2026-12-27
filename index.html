@@ -533,7 +533,7 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .dc-pay-row.past .dc-pay-dot{background:var(--faint)}
 .dc-pay-row.next-up .dc-pay-dot{background:var(--blue)}
 .dc-pay-row.skipped .dc-pay-dot{background:var(--green)}
-/* Free to spend tile (plan.gs). State is in the words; the outline repeats it. */
+/* Free to spend tile (plan.gs). State is in the words; outlined (red) only when short. */
 .acct-cards-grid.plan-open{align-items:start} /* neighbours keep their own height while the timeline is open */
 .plan-hold{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:var(--text);margin:2px 0 0}
 .plan-hold>span{min-width:0}
@@ -3049,7 +3049,9 @@ function renderPlanTile(el){
     : p.state==='short' ? (p.low.balance<0 ? 'below $0 ' : 'under floor ')+on(p.low.date)
     : p.state==='optional' ? 'optional won\u2019t all fit'
     : 'clear to '+_planDay(p.end);
-  el.className = 'acct-card'+(old ? ' plan-old' : p.state==='short' ? ' urg-red' : p.state==='optional' ? ' urg-yellow' : ' urg-green');
+  // Outline colours on this tab mean "how soon is this due", so this tile has none,
+  // except red when required bills break the floor: that does need action.
+  el.className = 'acct-card'+(old ? ' plan-old' : p.state==='short' ? ' urg-red' : '');
 
   var kpi = '<div class="acct-kpis'+(p.next?'':' one')+'">'+
     '<div class="acct-kpi primary"><span class="acct-kpi-lbl">Free now</span>'+

@@ -1166,7 +1166,7 @@ function addTransaction(p) {
 // Parsed result is cached 5 minutes (edits take effect within that).
 // The sheet is created by hand (key | value | notes header row).
 var CONFIG_SHEET  = 'Config';
-var CFG_CACHE_KEY = 'cfg_v10'; // v10: checkingFloor/paychecks/plannerNetted/checkingHolds (plan.gs). v9: daycareClosedDays (single closed days move a payment day earlier). v8: rsuRefreshGrowth/rsuRefreshYears (RSU income projection). v7: checkingSeed/checkingSeedMonth (_ledgerCheckingSeed reads cfg). v6: added ledgerCutover (_ledgerCutoverOn reads cfg, not the sheet). v5: added sdgrVol/sdgrRiskFree/equityTaxRate/optionPteDays (equity section). v4: added hsaDeductible/hsaContribLimit/hsaDeductibleResetMonth (v3 hsaReceiptFolder, v2 hsaEstablished) -- bump on every shape change (lesson: stale-shape cache, see INDEX trap)
+var CFG_CACHE_KEY = 'cfg_v11'; // v11: billDays (plan.gs). v10: checkingFloor/paychecks/plannerNetted/checkingHolds (plan.gs). v9: daycareClosedDays (single closed days move a payment day earlier). v8: rsuRefreshGrowth/rsuRefreshYears (RSU income projection). v7: checkingSeed/checkingSeedMonth (_ledgerCheckingSeed reads cfg). v6: added ledgerCutover (_ledgerCutoverOn reads cfg, not the sheet). v5: added sdgrVol/sdgrRiskFree/equityTaxRate/optionPteDays (equity section). v4: added hsaDeductible/hsaContribLimit/hsaDeductibleResetMonth (v3 hsaReceiptFolder, v2 hsaEstablished) -- bump on every shape change (lesson: stale-shape cache, see INDEX trap)
 var _cfgMemo = null;
 
 function cfg() {
@@ -1230,6 +1230,7 @@ function _configDefaults() {
     checkingFloor:        null,   // Config 'checking_floor' ($); null -> planner shows no number
     paychecks:            '',     // Config 'paychecks'      'Name: 6,21; Other: every 14 days from YYYY-MM-DD'
     plannerNetted:        '',     // Config 'planner_netted' 'Student Loans' (paid with money moved in from savings)
+    billDays:             '',     // Config 'bill_days'      'Cell Phone: 1' (day of month to pay it, instead of the usual day)
     checkingHolds:        '',     // Config 'checking_holds' 'Venue: 8000' (in checking, already promised)
   };
 }
@@ -1314,6 +1315,7 @@ function _applyRawConfig(out, raw) {
   if ('checking_floor' in raw)         out.checkingFloor        = _ln(raw['checking_floor']);
   if ('paychecks' in raw)              out.paychecks            = String(raw['paychecks']).trim();
   if ('planner_netted' in raw)         out.plannerNetted        = String(raw['planner_netted']).trim();
+  if ('bill_days' in raw)              out.billDays             = String(raw['bill_days']).trim();
   if ('checking_holds' in raw)         out.checkingHolds        = String(raw['checking_holds']).trim();
   if ('ledger_cutover' in raw)         out.ledgerCutover        = String(raw['ledger_cutover']).trim().toUpperCase() === 'TRUE';
   if ('seed_month' in raw) {

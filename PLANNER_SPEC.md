@@ -87,7 +87,9 @@ arrive through the card's statement. Zero amounts skipped.
   day, the bill goes on that payday, after the deposit. You pay the mortgage when
   the check lands (18 of 24 on the day of the latest deposit; car 16 of 23).
   Without this rule the plan shows dips that never happen.
-- A usual day already past this month -> today.
+- Config `bill_days` (`Cell Phone: 1`) sets a bill's day outright: no usual day, no
+  payday rule. An early day lowers free-now until the next paycheck.
+- A usual or set day already past this month -> today.
 
 **5c. Netted bills (#7).** A `planner_netted` bill is left out both ways, **except**
 while its transfer has landed and the bill is unpaid: then the money isn't yours to
@@ -137,7 +139,7 @@ mistake: the number goes too high and nothing warns. Edited from the tile since
       warnings: [string]
     }   |   {setup: string}   |   {error: string}
 
-Version bumps: `CARD_CACHE_VERSION` cards_v4, `CFG_CACHE_KEY` cfg_v10, client
+Version bumps: `CARD_CACHE_VERSION` cards_v4, `CFG_CACHE_KEY` cfg_v11, client
 `SNAP_VERSION` 4. `ledgerEnsureQuarterly` now also clears the card cache when it
 adds a row (it didn't, because rows landing unpaid moved nothing).
 
@@ -156,9 +158,9 @@ Fixed position: second, right after Checking.
 - Expanded: small step line (inline SVG, not another Chart.js instance) with the
   floor marked, then the dated list with balance after each row, then optional
   transfers as a separate block. The balance column always matches the headline.
-- Estimates: `~` plus `est.`. State is always in the chip's words; the outline
-  colour only repeats it (red = required bills break the floor, yellow = only the
-  optional transfers do, green = neither). No dashed outlines.
+- Estimates: `~` plus `est.`. State is always in the chip's words; the tile
+  is outlined (red) only when required bills break the floor, because the other tiles'
+  outline colours mean days to due. No dashed outlines.
 - Saved snapshot from an earlier day: number muted, "as of Dec 24", no outline.
 - Backend without `plan`: no tile. Push and redeploy work in either order.
 - `demoPlan()` for demo mode.

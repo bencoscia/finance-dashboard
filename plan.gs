@@ -116,6 +116,18 @@ function _planFormatHolds(list) {
 function _planHoldsKey(list) { // for "is this the same list?"
   return JSON.stringify((list || []).map(function (h) { return [String((h && h.name) || '').trim(), _plR(_ln(h && h.amount) || 0)]; }));
 }
+// 'Cell Phone: 1; Other bill: 15' -> { 'Cell Phone': 1, ... } (day of month)
+function _planParseBillDays(v) {
+  var days = {}, bad = '';
+  String(v == null ? '' : v).split(';').forEach(function (part) {
+    part = part.trim();
+    if (!part || bad) return;
+    var m = /^(.+):\s*(\d{1,2})$/.exec(part);
+    if (m && +m[2] >= 1 && +m[2] <= 31) days[m[1].trim()] = +m[2];
+    else bad = part;
+  });
+  return bad ? { error: 'Config bill_days: can\'t read "' + bad + '"' } : { days: days };
+}
 function _planParseNames(v) {
   return String(v == null ? '' : v).split(';').map(function (s) { return s.trim(); }).filter(String);
 }
@@ -159,13 +171,18 @@ function _planPaychecks(inp, streams, today, end) {
 // -- Fixed bills ------------------------------------------------------------------
 // Checking-source rows only: a card-paid bill reaches checking through the card's
 // statement. Daycare comes from its own schedule. Negative rows (FSA) never count.
-function _planBills(inp, today, end, payDates) {
+function _planBills(inp, today, end, payDates, fixedDays) {
   var out = { events: [], warnings: [] };
   var cur = today.slice(0, 7), prev = _perfMkAdd(cur, -1), endMk = end.slice(0, 7), opened = {};
   inp.fixed.forEach(function (r) { if (r.month) opened[r.month] = true; });
   var rows = inp.fixed.filter(function (r) { return r.month && r.source === 'Checking' && r.name && !/^daycare/i.test(r.name); });
   var netted = {}; inp.netted.forEach(function (n) { netted[n] = true; });
   var quarterly = {}; (inp.quarterly || []).forEach(function (q) { quarterly[q.name] = q.months; });
+
+  // A misspelled name in bill_days would do nothing, silently: say so.
+  Object.keys(fixedDays).forEach(function (n) {
+    if (!rows.some(function (r) { return r.name === n; })) out.warnings.push('Config bill_days: no Checking bill is named "' + n + '"');
+  });
 
   // Usual day, as an offset from the 1st of the row's OWN month, so a bill paid
   // outside its month can't scramble the median.
@@ -187,9 +204,10 @@ function _planBills(inp, today, end, payDates) {
     return inp.deposits.some(function (x) { return x.date >= a && x.date <= b && Math.abs(x.amount - amount) <= 0.1 * amount; });
   }
   function place(name, amount, mk, est, note) {
-    var u = usual(name), d = _plDayIn(mk, u === null ? 1 : Math.max(0, u) + 1), rank = 0;
+    // A day set in Config bill_days wins over the usual day and never waits for payday.
+    var set = fixedDays[name], u = set ? set - 1 : usual(name), d = _plDayIn(mk, u === null ? 1 : Math.max(0, u) + 1), rank = 0;
     if (u === null) note = (note ? note + '; ' : '') + 'usual day unknown';
-    var p = payDates.filter(function (x) { var g = _plGap(d, x); return g >= 0 && g <= PLAN_SNAP; }).sort()[0];
+    var p = set ? null : payDates.filter(function (x) { var g = _plGap(d, x); return g >= 0 && g <= PLAN_SNAP; }).sort()[0];
     if (p) { d = p; rank = 2; }                    // paid when the check lands, so after it
     else if (d < today) d = today;
     if (d > end) return;
@@ -346,19 +364,21 @@ function _planDaycareHold(req, today) {
 // -- The timeline --------------------------------------------------------------------
 // inp: { balance, floor, paychecks, holds, netted[], quarterly[], income[{date,source,amount}],
 //        deposits[{date,amount}], fixed[{month,name,source,amount,paid,paidDate}],
-//        cards[{name,balance,remaining,statementDate,dueDate,closeDay,dueDay}],
+//        billDays, cards[{name,balance,remaining,statementDate,dueDate,closeDay,dueDay}],
 //        charges[{key,date,amount}], daycare{amount,lastPaid,closedMondays[],closedDays[],paid[]}, days }
 function _planTimeline(inp, today) {
   // A missing or unreadable setting would move the number silently: show no number.
   if (inp.floor == null) return { setup: 'Add a checking_floor row to Config' };
   var pc = _planParsePaychecks(inp.paychecks), ho = _planParseHolds(inp.holds);
   if (pc.error) return { setup: pc.error };
+  var bd = _planParseBillDays(inp.billDays);
   if (ho.error) return { setup: ho.error };
+  if (bd.error) return { setup: bd.error };
   if (inp.balance == null) return { error: 'no checking balance' };
 
   var end = _plAdd(today, inp.days || PLAN_DAYS);
   var pays = _planPaychecks(inp, pc.streams, today, end);
-  var bills = _planBills(inp, today, end, pays.events.map(function (e) { return e.date; }));
+  var bills = _planBills(inp, today, end, pays.events.map(function (e) { return e.date; }), bd.days);
   var all = pays.events.concat(bills.events, _planCards(inp, today, end), _planDaycare(inp, today, end));
   // Within a day: dated bills, then the deposit, then the bills paid out of it.
   all.forEach(function (e, i) { e.i = i; });
@@ -425,7 +445,7 @@ function _planInputs(cb, ctMeta, cardEvents) {
   for (i = 1; i < rows.length; i++) fixed.push({ month: _lmonth(rows[i][1]), name: String(rows[i][2] || '').trim(),
     source: String(rows[i][3] || '').trim(), amount: _ln(rows[i][4]) || 0, paid: _lb(rows[i][5]), paidDate: _ldate(rows[i][6]) });
   return {
-    balance: cb.checkingBalance, floor: c.checkingFloor, paychecks: c.paychecks, holds: c.checkingHolds,
+    balance: cb.checkingBalance, floor: c.checkingFloor, paychecks: c.paychecks, holds: c.checkingHolds, billDays: c.billDays,
     netted: _planParseNames(c.plannerNetted), quarterly: c.quarterlyExpenses,
     income: income, deposits: deposits, fixed: fixed,
     cards: Object.keys(cb.cards).map(function (k) {
@@ -542,6 +562,17 @@ function testPlan() {
   assertEqual(p.events[1].date, '2026-12-20', 'no paycheck within 3 days -> the usual day');
   p = T(I({ income: inc, fixed: fx, days: 30 }), '2026-12-24');
   assertEqual(pick(p, 'Rent').map(function (e) { return [e.date, e.est]; }), [['2026-12-24', false], ['2027-01-21', true]], 'past usual day -> today; unopened month estimated');
+
+  // bill_days: a set day beats both the usual day and payday
+  var phone = H('Phone', 90, 5, M).concat([{ month: '2026-12', name: 'Phone', source: 'Checking', amount: 90, paid: true, paidDate: '2026-12-06' }]);
+  p = T(I({ income: inc, fixed: phone, days: 14 }), '2026-12-27');
+  assertEqual([pick(p, 'Phone')[0].date, p.free], ['2027-01-06', 2000], 'without a set day the phone bill waits for payday');
+  p = T(I({ income: inc, fixed: phone, days: 14, billDays: 'Phone: 1' }), '2026-12-27');
+  assertEqual([pick(p, 'Phone')[0].date, p.free], ['2027-01-01', 1910], 'a set day is used as is, ahead of the paycheck');
+  assertEqual(T(I({ income: inc, fixed: phone, billDays: 'Fone: 1' }), '2026-12-27').warnings.filter(function (w) { return /Fone/.test(w); }).length, 1, 'a name that matches no bill is reported');
+  assert(!!T(I({ billDays: 'Phone: soon' }), '2026-12-27').setup, 'an unreadable bill_days shows no number');
+  var cfgT = _configDefaults(); _applyRawConfig(cfgT, { 'bill_days': ' Phone: 1 ' });
+  assertEqual([_configDefaults().billDays, cfgT.billDays], ['', 'Phone: 1'], 'bill_days read from Config');
 
   // netted bill: out both ways, except between its transfer and its payment
   var net = H('Student Loans', 1000, 12, M);
