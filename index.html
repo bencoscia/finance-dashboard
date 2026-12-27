@@ -2884,10 +2884,9 @@ function renderDaycareTile(el){
   if(nextPay){
     var days=Math.round((dcDay(nextPay.friday)-today)/86400000);
     var chip=days<0?'overdue '+(-days)+'d':days===0?'due today':days===1?'due tomorrow':'due in '+days+' days';
-    // Green until the last pay cycle (2 weeks) before the due date, then the card
-    // scale (orange, red). Cards stay yellow at 2+ weeks: a closed statement is
-    // already owed, the next daycare payment is not.
-    urg={ group:0, days:days, cls:days>=DC_PAY_CYCLE_DAYS?'urg-green':_urgClass(days), chip:chip };
+    // Green = later paychecks still cover this payment. Yellow = hold DC_AMOUNT in
+    // checking from now on. Then the card scale (orange, red).
+    urg={ group:0, days:days, cls:days>DC_EARMARK_DAYS?'urg-green':_urgClass(days), chip:chip };
     kpi='<div class="acct-kpi primary"><span class="acct-kpi-lbl">Next payment</span>'+
         '<span class="acct-kpi-val">'+fmt(DC_AMOUNT,2)+'</span>'+
         '<span class="acct-kpi-sub">due '+nextPay.friday.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})+'</span></div>'+
@@ -7305,7 +7304,11 @@ async function submitPayment(){
 
 // ── DAYCARE REMINDER ──────────────────────────────────────────
 var DC_SCHEDULE_VISIBLE = false;
-var DC_PAY_CYCLE_DAYS = 14;   // Daycare tile is green while its due date is at least this far off
+// Days before the due date when the payment must be set aside in checking: from
+// here on, the other required bills use up every paycheck that lands before it.
+// From the 2026-12-27 cash projection (worst case 24, typical 18-22). Redo it if
+// pay, the mortgage or usual card statements change much.
+var DC_EARMARK_DAYS = 24;
 
 function daycareSchedule(){
   // Pay on Friday; each payment covers the next 4 OPEN weeks.
