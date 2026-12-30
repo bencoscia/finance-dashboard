@@ -443,6 +443,14 @@ tr:hover .racts,tr.editing .racts{opacity:1}
 .acct-updated{font-size:13px;color:var(--faint);margin-bottom:10px}
 .nw-warn{font-size:11px;line-height:1.45;color:var(--amber);background:var(--amber-bg);border:1px solid var(--amber-bd);border-radius:4px;padding:6px 8px;margin:4px 0 8px}
 /* ── Equity section (Net Worth tab) — protan-safe: glyphs, weight, dash, never hue alone ── */
+.inc-pair{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:18px;margin-top:12px}
+.inc-pair > *{min-width:0}
+@media (max-width:1100px){ .inc-pair{grid-template-columns:minmax(0,1fr)} }
+.inc-cap{font-size:12px;font-weight:600;color:var(--text);margin-bottom:6px}
+.inc-verdict{font-size:13px;line-height:1.55;color:var(--text)}
+.inc-more{margin-top:10px;font-size:13px}
+.inc-more summary{cursor:pointer;color:var(--muted);padding:6px 0}
+.inc-tag{font-size:10px;font-weight:600;border:1px solid var(--border2);border-radius:3px;padding:1px 5px;margin-left:6px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
 .eq-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
 .eq-sub{font-size:12px;color:var(--muted);margin-bottom:8px}
 .eq-metrics{margin:10px 0 14px}
@@ -1361,6 +1369,9 @@ tr:hover .racts,tr.editing .racts{opacity:1}
         </div>
         <div class="chart-wrap" style="height:180px"><canvas id="c-nw-snap"></canvas></div>
       </div>
+
+      <!-- Income by year (loadIncome -- isolated from the net-worth render) -->
+      <div id="nw-income" style="margin-bottom:14px"></div>
 
       <!-- Asset / liability breakdown + accounts -->
       <div class="two-col" id="nw-breakdown"></div>
@@ -2680,7 +2691,8 @@ async function refreshData(){
     staleOff();
     renderAll(data); snapSave(); showBanner('Refreshed','ok');
     equityLoadedAt = 0; // next Net Worth view refetches the quote
-    if($('tab-networth') && $('tab-networth').classList.contains('active')) loadEquity(true);
+    incomeData = null;
+    if($('tab-networth') && $('tab-networth').classList.contains('active')){ loadEquity(true); loadIncome(true); }
     if(curMonthTxn) loadTxns(curMonthTxn,true);
     if(curMonthFx)  loadFixed(curMonthFx,true);
   } catch(e){
@@ -4900,6 +4912,143 @@ function demoMortgage(){
     payoffDate:ledger[ledger.length-1].date, refiAtIdx:0, lastPaidIdx:37,
     costInitial:773652.22, costProjected:759116.98, costSavings:14535.25,
     physicalAssetsBalance:314854.57, ledger:ledger};
+}
+
+// ============ NET WORTH TAB: income by year ============
+// Read-only view of the 'Income by Year' sheet (getIncomeHistory). Its own
+// try/catch, like equity: a failure here never blanks the net-worth render.
+// PROJECTIONS MUST NOT PASS FOR FACTS. Four non-color channels say so: hollow
+// markers, dotted segments, a shaded band labelled "projected", and the word on
+// the axis, in the tooltip and in the table. Estimates get the first two.
+var incomeData = null, cIncome = null, cIncomePay = null;
+
+function demoIncome(){
+  function r(y, ps, g, w, ts, a, t, lo, hi, rf){ return { year:y, filing:'joint', payStatus:ps, payGross:g, payTaxable:w, taxStatus:ts, agi:a, magi:a, taxable:t, magiLow:lo, magiHigh:hi, rothFull:rf, rothNone:rf+10000, notes:'demo' }; }
+  return { demo:true, warnings:[], rows:[
+    r(2021,'actual',90000,82000,'estimate',120000,null,null,null,198000), r(2022,'actual',96000,88000,'actual',150000,124000,null,null,204000),
+    r(2023,'actual',101000,92000,'actual',172000,145000,null,null,218000), r(2024,'actual',108000,98000,'actual',190000,161000,null,null,230000),
+    r(2025,'actual',115000,104000,'actual',214000,183000,null,null,236000), r(2026,'projected',121000,110000,'projected',246000,212000,238000,255000,242000) ] };
+}
+
+async function loadIncome(force){
+  var box = $('nw-income'); if(!box) return;
+  if(incomeData && !force){ renderIncome(incomeData); return; }
+  if(isDemo){ incomeData = demoIncome(); renderIncome(incomeData); return; }
+  if(!SCRIPT_URL) return;
+  if(!incomeData) box.innerHTML = incShell('<div class="tbl-empty">Loading…</div>');
+  try {
+    var d = await apiFetch(SCRIPT_URL, 'incomeHistory');
+    if(!d || d.error){
+      var m = d && d.error ? d.error : 'empty response';
+      if(/^Unknown action/.test(m)) m = 'The Apps Script backend needs a redeploy (New version) before this chart can load.';
+      incDestroy(); box.innerHTML = incShell('<div class="nw-warn">⚠ ' + esc(m) + '</div>'); return;
+    }
+    incomeData = d; renderIncome(d);
+  } catch(e){
+    incDestroy(); box.innerHTML = incShell('<div class="nw-warn">⚠ Could not load income: ' + esc(e.message) + '</div>');
+  }
+}
+
+function incShell(inner){ return '<div class="nw-section"><div class="nw-section-title">Income by year</div>' + inner + '</div>'; }
+function incDestroy(){ if(cIncome){ cIncome.destroy(); cIncome = null; } if(cIncomePay){ cIncomePay.destroy(); cIncomePay = null; } }
+
+// Where a year stands against the direct-Roth range. Pure.
+function incRoth(r){
+  if(r.magi == null || r.rothFull == null) return '';
+  var tail = r.taxStatus === 'actual' ? '' : ' (' + r.taxStatus + ')';
+  if(r.magi < r.rothFull) return '✓ ' + fmt(r.rothFull - r.magi) + ' under the full limit' + tail;
+  if(r.rothNone != null && r.magi >= r.rothNone) return '✗ ' + (r.magiLow != null && r.magiLow < r.rothNone ? 'likely ' : '') + 'no direct Roth: ' + fmt(r.magi - r.rothNone) + ' past the cutoff' + tail;
+  return '◐ partial Roth only: ' + fmt(r.magi - r.rothFull) + ' over the full limit' + tail;
+}
+
+function renderIncome(d){
+  var box = $('nw-income'); if(!box || !d) return;
+  try {
+    incDestroy();
+    var rows = d.rows || [];
+    if(!rows.length){ box.innerHTML = incShell('<div class="tbl-empty">No years in the Income by Year sheet yet.</div>'); return; }
+    var act = rows.filter(function(r){ return r.taxStatus === 'actual' && r.magi != null; }), last = act[act.length-1];
+    var show = (last ? [last] : []).concat(rows.filter(function(r){ return r.taxStatus === 'projected' && r.magi != null; }));
+    var verdict = show.map(function(r){
+      return '<div><b>' + r.year + '</b> · MAGI ' + (r.taxStatus === 'actual' ? '' : '~') + fmt(r.magi) + (incRoth(r) ? ' · ' + esc(incRoth(r)) : '') + '</div>'; }).join('');
+    var warn = (d.warnings || []).map(function(w){ return '<div class="nw-warn">⚠ ' + esc(w) + '</div>'; }).join('');
+    function tag(s){ return s && s !== 'actual' ? '<span class="inc-tag">' + s + '</span>' : ''; }
+    function td(v){ return '<td class="r">' + (v == null ? '—' : fmt(v)) + '</td>'; }
+    var table = '<details class="inc-more"><summary>All years as a table</summary><div class="eq-tbl-wrap"><table class="tbl eq-tbl"><thead><tr>' +
+      '<th>Year</th><th class="r">Ben gross</th><th class="r">Ben taxable</th><th class="r">AGI</th><th class="r">MAGI</th><th class="r">Taxable</th><th>Direct Roth</th></tr></thead><tbody>' +
+      rows.slice().reverse().map(function(r){
+        var t = r.taxStatus === r.payStatus || !r.taxStatus || !r.payStatus ? tag(r.taxStatus || r.payStatus)
+              : (r.payStatus !== 'actual' ? tag('pay ' + r.payStatus) : '') + (r.taxStatus !== 'actual' ? tag('AGI ' + r.taxStatus) : '');
+        return '<tr><td>' + r.year + t + (r.notes ? '<div class="eq-dim" style="white-space:normal;max-width:260px">' + esc(r.notes) + '</div>' : '') + '</td>' +
+          td(r.payGross) + td(r.payTaxable) + td(r.agi) + td(r.magi) + td(r.taxable) + '<td>' + (esc(incRoth(r)) || '—') + '</td></tr>'; }).join('') +
+      '</tbody></table></div></details>';
+    box.innerHTML = incShell(warn + '<div class="inc-verdict">' + verdict + '</div>' +
+      '<div class="inc-pair"><div><div class="inc-cap">Tax return income</div><div class="chart-wrap" style="height:300px"><canvas id="c-income"></canvas></div></div>' +
+      '<div><div class="inc-cap">Ben’s pay</div><div class="chart-wrap" style="height:300px"><canvas id="c-income-pay"></canvas></div></div></div>' +
+      '<div class="eq-foot">Solid = from IRS records or a filed return. Hollow with a dotted line = estimate or projection. Shaded = projected.' +
+      (rows.some(function(r){ return r.magiLow != null && r.magiHigh != null; }) ? ' Vertical bar = low to high case.' : '') + ' Gross is before 401(k).</div>' + table);
+    cIncome = incChart('c-income', rows, 'taxStatus', [
+      { label:'MAGI', key:'magi', color:cssv('--c2','#3E6B8F'), shape:'circle', dash:null },
+      { label:'Taxable income', key:'taxable', color:cssv('--gold','#B08D3E'), shape:'rect', dash:[9,4] } ], true);
+    cIncomePay = incChart('c-income-pay', rows, 'payStatus', [
+      { label:'Gross pay', key:'payGross', color:cssv('--c2','#3E6B8F'), shape:'circle', dash:null },
+      { label:'Taxable wages', key:'payTaxable', color:cssv('--gold','#B08D3E'), shape:'rect', dash:[9,4] } ], false);
+  } catch(e){
+    incDestroy(); box.innerHTML = incShell('<div class="nw-warn">⚠ Income chart failed: ' + esc(e.message) + '</div>');
+  }
+}
+
+// One yearly line chart. `st` names the status field that governs this chart.
+function incChart(id, rows, st, series, roth){
+  var cv = $(id); if(!cv) return null;
+  var t = chartTheme(), surface = cssv('--surface','#fff'), text = cssv('--text','#222'), muted = cssv('--muted','#666');
+  function sure(i){ return rows[i] && rows[i][st] === 'actual'; }
+  var ds = series.map(function(s){
+    return { label:s.label, data:rows.map(function(r){ return r[s.key]; }), borderColor:s.color, backgroundColor:s.color, borderWidth:2.2,
+      borderDash:s.dash || [], pointStyle:s.shape, pointRadius:5, pointHoverRadius:7, pointBorderWidth:2, pointBorderColor:s.color,
+      pointBackgroundColor:rows.map(function(r, i){ return sure(i) ? s.color : surface; }), tension:0, fill:false, spanGaps:false,
+      segment:{ borderDash:function(c){ return sure(c.p0DataIndex) && sure(c.p1DataIndex) ? undefined : [2,4]; } } };
+  });
+  if(roth) ds.push({ label:'Full direct-Roth limit', data:rows.map(function(r){ return r.magi == null ? null : r.rothFull; }), borderColor:text, backgroundColor:text,
+    borderWidth:1.2, pointRadius:0, pointHoverRadius:0, pointStyle:'line', stepped:'middle', fill:false });
+  var overlay = { id:'incOverlay',
+    beforeDatasetsDraw:function(ch){
+      var x = ch.scales.x, a = ch.chartArea, g = ch.ctx, from = -1;
+      rows.forEach(function(r, i){ if(from < 0 && r[st] === 'projected') from = i; });
+      if(from < 0) return;
+      var half = rows.length > 1 ? (x.getPixelForValue(1) - x.getPixelForValue(0)) / 2 : 20;
+      var left = Math.max(a.left, x.getPixelForValue(from) - half);
+      g.save(); g.fillStyle = 'rgba(120,130,125,0.13)'; g.fillRect(left, a.top, a.right - left, a.bottom - a.top);
+      g.fillStyle = muted; g.font = '600 11px ' + cssv('--sans','sans-serif'); g.textAlign = 'center'; g.textBaseline = 'bottom';
+      g.fillText(a.right - left < 80 ? 'proj.' : 'projected', (left + a.right) / 2, a.bottom - 6); g.restore();
+    },
+    afterDatasetsDraw:function(ch){
+      if(!roth) return;
+      var x = ch.scales.x, y = ch.scales.y, g = ch.ctx;
+      g.save(); g.strokeStyle = series[0].color; g.lineWidth = 1.4;
+      rows.forEach(function(r, i){
+        if(r.magiLow == null || r.magiHigh == null) return;
+        var px = x.getPixelForValue(i), lo = y.getPixelForValue(r.magiLow), hi = y.getPixelForValue(r.magiHigh), mid = r.magi == null ? null : y.getPixelForValue(r.magi);
+        if(mid != null && lo - mid < 9 && mid - hi < 9) return; // range hides behind the marker; the tooltip still states it
+        g.beginPath(); g.moveTo(px-5,lo); g.lineTo(px+5,lo); g.moveTo(px-5,hi); g.lineTo(px+5,hi);
+        if(mid == null){ g.moveTo(px,lo); g.lineTo(px,hi); }
+        else { if(lo > mid + 6){ g.moveTo(px,lo); g.lineTo(px,mid+6); } if(hi < mid - 6){ g.moveTo(px,hi); g.lineTo(px,mid-6); } }
+        g.stroke();
+      });
+      g.restore();
+    } };
+  var top = Math.max.apply(null, rows.map(function(r){ return Math.max(r.magiHigh && roth ? r.magiHigh : 0, r[series[0].key] || 0); }));
+  return new Chart(cv, { type:'line', plugins:[overlay],
+    data:{ labels:rows.map(function(r){ return String(r.year); }), datasets:ds },
+    options:{ responsive:true, maintainAspectRatio:false, interaction:{ mode:'index', intersect:false },
+      plugins:{ legend:{ display:true, labels:{ color:t.tick, font:{ size:11 }, usePointStyle:true, boxWidth:22,
+          generateLabels:function(ch){ return ch.data.datasets.map(function(q, i){ return { text:q.label, fontColor:t.tick, fillStyle:q.borderColor, strokeStyle:q.borderColor, pointStyle:q.pointStyle, lineWidth:2, datasetIndex:i, hidden:!ch.isDatasetVisible(i) }; }); } } },
+        tooltip:{ usePointStyle:true, callbacks:{
+          title:function(it){ var r = rows[it[0].dataIndex]; return r.year + (r[st] && r[st] !== 'actual' ? ' (' + r[st] + ')' : ''); },
+          label:function(c){ return c.dataset.label + ': ' + fmt(c.parsed.y); },
+          footer:function(it){ var r = rows[it[0].dataIndex], o = []; if(roth){ if(r.agi != null) o.push('AGI: ' + fmt(r.agi)); if(r.magiLow != null && r.magiHigh != null) o.push('Range: ' + fmt(r.magiLow) + ' to ' + fmt(r.magiHigh)); if(incRoth(r)) o.push(incRoth(r)); } return o; } } } },
+      scales:{ x:{ offset:true, ticks:{ color:t.tick, font:{ size:11 }, autoSkip:true, maxRotation:0 }, grid:{ display:false }, border:{ display:false } },
+        y:{ beginAtZero:true, suggestedMax:top * 1.04, ticks:{ color:t.tick, font:{ size:11 }, callback:function(v){ return '$' + Math.round(v/1000) + 'k'; } }, grid:{ color:t.grid }, border:{ display:false } } } } });
 }
 
 // ============ NET WORTH TAB: stacked total-debt-over-time chart ============
@@ -9643,7 +9792,7 @@ function showTab(id,btn){
   if(id==='fixed' && !curMonthFx && $('msel-fx').value) loadFixed($('msel-fx').value, true);
   if(id==='loans')    loadLoans();
   if(id==='mortgage') loadMortgage();
-  if(id==='networth'){ loadNetWorth(); loadEquity(); loadDebtChart(); }
+  if(id==='networth'){ loadNetWorth(); loadIncome(); loadEquity(); loadDebtChart(); }
   if(id==='hsa'){ loadHsa(); hsaCalcInit(); }
 }
 

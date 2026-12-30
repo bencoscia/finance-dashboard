@@ -147,6 +147,7 @@ function dispatch(payload) {
     else if (action === 'ledgerTags')      return getLedgerTags();
     else if (action === 'ledgerCheckingHistory') return getLedgerCheckingHistory(payload.limit);
     else if (action === 'equity')          return getEquity();
+    else if (action === 'incomeHistory')   return getIncomeHistory();
     // Write actions
     else if (action === 'updateTransaction')  { var r = updateTransaction(payload);  if (payload.month) invalidateMonthCache(payload.month); invalidateCardBalanceCache(); return r; }
     else if (action === 'addTransaction')     { var r = _withIdem(payload, function(){ return addTransaction(payload); });     if (payload.month) invalidateMonthCache(payload.month); invalidateCardBalanceCache(); return r; }
@@ -220,6 +221,7 @@ function doGet(e) {
     else if (action === 'ledgerTags')      data = getLedgerTags();
     else if (action === 'ledgerCheckingHistory') data = getLedgerCheckingHistory(e.parameter.limit);
     else if (action === 'equity')          data = getEquity();
+    else if (action === 'incomeHistory')   data = getIncomeHistory();
     else data = { error: 'Unknown action: ' + action };
   } catch(err) {
     data = { error: err.message };
@@ -2945,6 +2947,69 @@ function getEquity() {
     netWorthSdgr: (pm.found && typeof pm.value === 'number') ? pm.value : null,
     warnings: warnings
   };
+}
+
+// -- GET: income by year -------------------------------------------
+// Yearly income for the Net Worth tab, one row per tax year, typed by hand in
+// the 'Income by Year' sheet (IRS transcripts / returns). Read-only here.
+// pay_status / tax_status say what each half of the row IS: actual, estimate
+// or projected. Anything else (blank included) is reported and shown as an
+// estimate -- a typo must never promote a guess to a fact. Blank money cells
+// stay null, never 0. Uncached: one small tab.
+var INCOME_YEAR_SHEET = 'Income by Year';
+var INCOME_YEAR_COLS  = ['year', 'filing', 'pay_status', 'pay_gross', 'pay_taxable',
+  'tax_status', 'agi', 'magi', 'taxable', 'magi_low', 'magi_high', 'roth_full', 'roth_none', 'notes'];
+
+// Pure (unit-tested): 2-D values, header in row 1 -> { rows, warnings } or { error }.
+function _incomeYearRows(values) {
+  var h = _eqHeaderMap((values || [])[0], INCOME_YEAR_COLS);
+  if (h.missing.length) return { error: INCOME_YEAR_SHEET + ' row 1 is missing header(s): ' + h.missing.join(', ') };
+  var m = h.map, rows = [], warnings = [], seen = {};
+  function status(v, what, year) {
+    var t = String(v == null ? '' : v).trim().toLowerCase();
+    if (t === 'actual' || t === 'estimate' || t === 'projected') return t;
+    warnings.push(year + ': ' + what + ' is "' + t + '" -- expected actual, estimate or projected. Shown as an estimate.');
+    return 'estimate';
+  }
+  function money(r, col, year) {
+    var v = r[m[col]];
+    if (v === '' || v == null) return null;
+    var n = _eqIsErr(v) ? null : _eqNum(v);
+    if (n === null) warnings.push(year + ': ' + col + ' is not a number (' + String(v) + ') -- left blank.');
+    return n;
+  }
+  for (var i = 1; i < values.length; i++) {
+    var r = values[i], yRaw = r[m.year];
+    if (yRaw === '' || yRaw == null) {
+      for (var c = 0, any = false; c < r.length; c++) if (r[c] !== '' && r[c] != null) any = true;
+      if (any) warnings.push('Row ' + (i + 1) + ' has data but no year -- skipped.');
+      continue;
+    }
+    var y = _eqNum(yRaw);
+    if (y === null || y !== Math.floor(y) || y < 1990 || y > 2100) { warnings.push('Row ' + (i + 1) + ': year "' + String(yRaw) + '" is not a year -- skipped.'); continue; }
+    if (seen[y]) { warnings.push(y + ' appears twice -- row ' + (i + 1) + ' skipped.'); continue; }
+    seen[y] = true;
+    var o = { year: y, filing: String(r[m.filing] == null ? '' : r[m.filing]).trim(),
+      payGross: money(r, 'pay_gross', y), payTaxable: money(r, 'pay_taxable', y),
+      agi: money(r, 'agi', y), magi: money(r, 'magi', y), taxable: money(r, 'taxable', y),
+      magiLow: money(r, 'magi_low', y), magiHigh: money(r, 'magi_high', y),
+      rothFull: money(r, 'roth_full', y), rothNone: money(r, 'roth_none', y),
+      notes: String(r[m.notes] == null ? '' : r[m.notes]).trim() };
+    o.payStatus = (o.payGross === null && o.payTaxable === null) ? null : status(r[m.pay_status], 'pay_status', y);
+    o.taxStatus = (o.agi === null && o.magi === null && o.taxable === null) ? null : status(r[m.tax_status], 'tax_status', y);
+    if (o.payGross !== null && o.payTaxable !== null && o.payTaxable > o.payGross + 1) warnings.push(y + ': pay_taxable is more than pay_gross.');
+    if (o.agi !== null && o.taxable !== null && o.taxable > o.agi + 1) warnings.push(y + ': taxable is more than agi.');
+    if (o.agi !== null && o.magi !== null && o.magi < o.agi - 1) warnings.push(y + ': magi is less than agi.');
+    rows.push(o);
+  }
+  rows.sort(function (a, b) { return a.year - b.year; });
+  return { rows: rows, warnings: warnings };
+}
+
+function getIncomeHistory() {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INCOME_YEAR_SHEET);
+  if (!sh) return { error: 'Sheet not found: ' + INCOME_YEAR_SHEET + ' (create it by hand -- INDEX section 8)' };
+  return _incomeYearRows(readSheet(sh));
 }
 
 // -- POST: addEquityGrant (_withIdem) ------------------------------

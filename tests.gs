@@ -1149,6 +1149,35 @@ function testEquity() {
   assertEqual(_eqColLetter(26), 'AA', 'column letters past Z');
 }
 
+function testIncomeHistory() {
+  section('Income by year (pure)');
+  var H = INCOME_YEAR_COLS.slice();
+  var out = _incomeYearRows([H,
+    [2021, 'joint', 'projected', 120000, 100000, 'projected', 150000, 150000, 120000, 140000, 170000, 200000, 210000, 'next year'],
+    [2020, 'joint', 'actual', '$110,000', 95000, 'Actual', 140000, 140000, '', '', '', 190000, 200000, ''],
+    ['', '', '', '', '', '', '', '', '', '', '', '', '', ''] ]);
+  assertEqual(out.rows.length, 2, 'two years read, blank row ignored');
+  assertEqual(out.rows[0].year, 2020, 'rows sorted by year');
+  assertEqual(out.rows[0].payGross, 110000, 'text-formatted money parsed');
+  assert(out.rows[0].taxable === null, 'blank money cell is null, never 0');
+  assertEqual(out.rows[0].taxStatus, 'actual', 'status is case-insensitive');
+  assertEqual(out.rows[1].taxStatus, 'projected', 'projected stays projected');
+  assertEqual(out.warnings.length, 0, 'clean rows give no warnings');
+
+  var bad = _incomeYearRows([H,
+    [2020, 'joint', '', 100000, 90000, 'actaul', 130000, 130000, '#N/A', '', '', '', '', ''],
+    [2020, 'joint', 'actual', 1, 1, 'actual', 1, 1, 1, '', '', '', '', ''] ]);
+  assertEqual(bad.rows.length, 1, 'duplicate year skipped');
+  assertEqual(bad.rows[0].taxStatus, 'estimate', 'mistyped status is shown as an estimate, never actual');
+  assertEqual(bad.rows[0].payStatus, 'estimate', 'blank status is shown as an estimate, never actual');
+  assert(bad.rows[0].taxable === null, 'error cell is null');
+  assertEqual(bad.warnings.length, 4, 'two statuses + error cell + duplicate all reported');
+
+  var shuffled = _incomeYearRows([H.slice().reverse(), [2020, 'joint', 'actual', 5, 4, 'actual', 9, 9, 8, '', '', 10, 11, 'n'].reverse()]);
+  assertEqual(shuffled.rows[0].payGross, 5, 'columns located by header name, not position');
+  assert(/missing header/.test(_incomeYearRows([['year']]).error || ''), 'missing headers are an error');
+}
+
 function runTests() {
   _runTestSuite(false);
 }
@@ -1232,6 +1261,7 @@ function _runTestSuite(includeSlow) {
     step('testHsaDedup', testHsaDedup);
     step('testApproveDeleteHsa', testApproveDeleteHsa);
     step('testEquity', testEquity);
+    step('testIncomeHistory', testIncomeHistory);
     step('testMonthCacheTiers', testMonthCacheTiers);
     step('testLedgerCardTotals', testLedgerCardTotals);   // perf.gs (UX_SPEC 2A + tag normaliser)
     step('testFreshEnvelope', testFreshEnvelope);         // perf.gs (UX_SPEC 1B)
